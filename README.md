@@ -146,6 +146,135 @@ present-2026-11-29-9c728102.png
 
 ---
 
+## 数据库结构
+
+后端使用 CloudBase 内的 **PostgreSQL** 数据库，全部结构定义在 `db/` 目录，无自建数据库服务。
+
+### 文件说明
+
+| 文件 | 作用 |
+| --- | --- |
+| `db/schema.sql` | 建表、公开视图、行级安全策略（RLS）、初始配置。必须先执行。 |
+| `db/seed.sql` | 写入虚拟示例名单（30 名「示例同学」），供演示/开源使用。 |
+
+### 数据表
+
+**1. `roster` — 班级名单**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | BIGSERIAL PK | 自增主键 |
+| `name` | TEXT NOT NULL | 学生姓名 |
+| `sort_order` | INTEGER NOT NULL | 显示顺序（姓名按钮按此排序） |
+
+**2. `leaves` — 请假记录**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | BIGSERIAL PK | 自增主键 |
+| `leave_date` | DATE NOT NULL | 请假日期 |
+| `name` | TEXT NOT NULL | 学生姓名（对应 `roster.name`） |
+| `slot` | TEXT NOT NULL | 请假时段 |
+| `reason` | TEXT NOT NULL | 请假原因 |
+| `created_at` | TIMESTAMPTZ | 创建时间（默认 now()） |
+| `updated_at` | TIMESTAMPTZ | 更新时间（默认 now()） |
+
+- 唯一约束 `UNIQUE (leave_date, name)`：一人一天只有一条记录，重复提交自动覆盖（`submit` 云函数先查后 update/insert）。
+
+**3. `app_config` — 全局配置（单行，`key='main'`）**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `key` | TEXT PK | 固定为 `main` |
+| `class_name` | TEXT | 班级名称 |
+| `slots` | JSONB | 可选请假时段数组 |
+| `deadline` | TEXT | 每日截止时刻（如 `17:30`） |
+| `pass_salt` | TEXT | 口令盐 |
+| `admin_pass_hash` | TEXT | 口令哈希 `sha256(pass_salt + 明文)` |
+| `channels` | JSONB | 推送渠道开关 `{wecom,dingtalk,qq}` |
+| `wecom_webhook` / `dingtalk_webhook` / `dingtalk_secret` | TEXT | 企业微信 / 钉钉凭据 |
+| `qq_appid` / `qq_appsecret` / `qq_group_openid` | TEXT | QQ 机器人凭据 |
+| `push_token` | TEXT | 兼容旧版推送令牌字段 |
+
+### 公开视图与安全
+
+- **`config_public` 视图**：只暴露 `key / class_name / slots / deadline`，前端匿名只读此视图；口令哈希、Webhook、Secret 等物理密钥字段不在视图内，杜绝泄露。
+- **行级安全（RLS）**：三张表均开启 RLS；匿名角色（`anon`）仅被授予 `roster`、`leaves` 的 SELECT 与 `config_public` 的 SELECT；所有写操作统一走云函数（服务端权限），不对前端开放。
+- **未请假名单算法**：不存表，实时计算 —— `roster` 全员姓名减去当日 `leaves` 姓名，按 `sort_order` 排序。
+
+### 关系示意
+
+```
+roster (1) ──< leaves (N)      通过 name 关联（逻辑关联，无外键）
+app_config (1)                  单行全局配置，被所有云函数读取
+        │
+        └──> config_public 视图 ──> 前端匿名只读
+```
+
+---
+
+## 内网穿透部署
+
+本系统前端为静态页面、后端托管在 CloudBase，**正常情况无需内网穿透**：直接把 `index.html` + `config.js` 部署到 CloudBase 静态托管即可（见「步骤 4」）。只有在以下场景才需要内网穿透：
+
+- 想把**页面跑在自己电脑/内网服务器**上（本地 Nginx、家庭主机、校园内网机器），而不是云端静态托管；
+- 让外网的人能访问你本地的开发/演示页面；
+- 云函数仍用 CloudBase，只有前端页面放在本地。
+
+### 原理
+
+内网穿透工具会把公网的一个 HTTPS 地址映射到你本机的某个端口。前端页面通过公网地址访问，页面里的云函数/数据库请求依然直连 CloudBase（SDK 走公网 API），因此**穿透只解决"页面在哪里托管"的问题**，不改变后端架构。
+
+```
+外网用户 ──HTTPS──> 穿透工具公网域名 ──隧道──> 本机 127.0.0.1:8080（前端页面）
+                                                      │
+                                                      └── SDK 直连 CloudBase（数据库/云函数）
+```
+
+### 方案 A：cpolar（国内可用，推荐新手）
+
+1. 注册 [cpolar](https://www.cpolar.com/)，安装客户端（Windows 有图形界面）。
+2. 本地用任意静态服务器托管前端目录，例如：
+   ```bash
+   npx serve . -l 8080
+   # 或 Python：python -m http.server 8080
+   ```
+3. 启动隧道，把本机 8080 暴露出去：
+   ```bash
+   cpolar http 8080
+   ```
+4. 控制台会给出形如 `https://xxxx.cpolar.cn` 的公网地址，发给使用者即可。免费版地址随机、会变；固定域名需付费套餐。
+
+### 方案 B：frp（自建服务器，稳定可控）
+
+适合已有一台公网服务器的情况。在公网服务器部署 `frps`，内网机器部署 `frpc`：
+
+```ini
+# frpc.ini（内网机器）
+[web]
+type = tcp
+local_ip = 127.0.0.1
+local_port = 8080
+remote_port = 8080
+```
+
+用户通过 `http://你的公网服务器IP:8080` 访问。可再配合 Nginx + 证书提供 HTTPS。
+
+### 方案 C：ngrok / Cloudflare Tunnel
+
+- **ngrok**：`ngrok http 8080`，免费版同样随机域名。
+- **Cloudflare Tunnel**（`cloudflared tunnel --url http://localhost:8080`）：免费、较稳定，适合临时演示。
+
+### 穿透部署注意事项
+
+1. **凭据文件要一起放在被托管的目录**：`config.js` 必须与 `index.html` 同目录，且 `publishableKey` 已正确填入，否则页面初始化失败。
+2. **HTTPS 优先**：现代浏览器对混合内容（HTTPS 页面请求 HTTP 资源）有限制，穿透地址尽量用 HTTPS。
+3. **云函数不受影响**：提交、后台、定时推送仍走 CloudBase，与页面是否穿透无关；钉钉/QQ 机器人配置保持不变。
+4. **安全**：内网穿透把本机服务暴露到公网，务必不要托管含服务端 API Key 的文件（`cloudbaserc.json`、`tools/config.json`）；演示结束及时关闭隧道。
+5. **固定访问地址**：若需长期稳定访问，建议直接用 CloudBase 静态托管（分配固定域名），穿透更适合临时演示与内网开发调试。
+
+---
+
 ## 名单管理工具
 
 `tools/roster.js` 通过服务端 API Key 直接读写数据库，无需前端/口令：
