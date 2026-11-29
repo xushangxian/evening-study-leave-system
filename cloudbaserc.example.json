@@ -1,0 +1,57 @@
+{
+  "envId": "YOUR_ENV_ID",
+  "functionRoot": "functions",
+  "functions": [
+    {
+      "name": "hello",
+      "runtime": "Nodejs18.15",
+      "timeout": 10,
+      "memorySize": 256,
+      "type": "HTTP",
+      "public": true,
+      "gatewayPath": "/api/hello",
+      "envVariables": { "CLOUDBASE_ENV": "YOUR_ENV_ID" }
+    },
+    {
+      "name": "submit",
+      "runtime": "Nodejs18.15",
+      "timeout": 20,
+      "memorySize": 256,
+      "handler": "index.main",
+      "installDependency": true,
+      "envVariables": { "CLOUDBASE_ENV": "YOUR_ENV_ID" }
+    },
+    {
+      "name": "admin",
+      "runtime": "Nodejs18.15",
+      "timeout": 30,
+      "memorySize": 256,
+      "handler": "index.main",
+      "installDependency": true,
+      "envVariables": { "CLOUDBASE_ENV": "YOUR_ENV_ID" }
+    },
+    {
+      "name": "dailyPush",
+      "runtime": "Nodejs18.15",
+      "timeout": 60,
+      "memorySize": 512,
+      "handler": "index.main",
+      "installDependency": false,
+      "envVariables": {
+        "CLOUDBASE_ENV": "YOUR_ENV_ID",
+        "CLOUDBASE_APIKEY": "YOUR_SERVER_API_KEY"
+      }
+    },
+    {
+      "name": "qqCallback",
+      "runtime": "Nodejs18.15",
+      "timeout": 15,
+      "memorySize": 256,
+      "type": "HTTP",
+      "public": true,
+      "gatewayPath": "/api/qqCallback",
+      "installDependency": false,
+      "envVariables": { "CLOUDBASE_ENV": "YOUR_ENV_ID" }
+    }
+  ]
+}

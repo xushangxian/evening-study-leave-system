@@ -1,0 +1,8 @@
+{
+  "name": "submit",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@cloudbase/js-sdk": "^3.11.2"
+  }
+}

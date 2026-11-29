@@ -1,0 +1,9 @@
+{
+  "name": "dailyPush",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@cloudbase/js-sdk": "^3.11.2",
+    "@napi-rs/canvas": "^0.1.80"
+  }
+}

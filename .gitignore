@@ -1,0 +1,33 @@
+# ===== 本地真实凭据（绝对不要提交）=====
+# 前端 envId / publishableKey
+config.js
+# 部署配置，含服务端 API Key
+cloudbaserc.json
+# 名单管理工具凭据
+tools/config.json
+
+# ===== 依赖目录 =====
+node_modules/
+**/node_modules/
+
+# ===== 运行时生成物 / 日志 =====
+*.log
+.DS_Store
+Thumbs.db
+
+# ===== 编辑器临时文件 =====
+.vscode/
+.idea/
+*.swp
+
+# ===== WorkBuddy / 技能工作目录（非项目交付物）=====
+.workbuddy/
+.agents/
+.claude/
+.cloudbase/
+skills-lock.json
+skills-lock.json.lock
+
+# ===== 验证脚本临时产物 =====
+verify_*.js
+*.tmp

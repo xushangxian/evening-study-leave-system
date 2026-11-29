@@ -1,0 +1,217 @@
+# 晚自习请假收集系统
+
+一个基于 **腾讯云开发 CloudBase** 的晚自习请假收集与每日定时推送系统。学生填写请假、班长后台管理、每日定时把请假名单生成图片并推送到群机器人。前端为单文件静态页面，后端为 PostgreSQL 数据库 + 云函数，无需自建服务器。
+
+> 本项目使用虚拟示例数据，可直接开源使用。所有环境专用凭据均已从源码中抽离，提交仓库前请按本文档配置。
+
+---
+
+## 功能特性
+
+- **学生填写页**：选姓名（班级名单点选）、选请假时段、填原因，一人一天一条，重复提交自动覆盖，截止时刻后自动切换为次日。
+- **班长后台**：口令登录、按日期查看/编辑/删除请假记录、查看报告、在线修改班级名/时段/截止时刻/名单。
+- **请假名单图片导出**：服务端用 canvas 渲染灰极简风格名单 PNG，中文正常、无署名。
+- **未请假名单（出勤名单）**：自动用全班名单减去当日请假人生成「未请假名单」，支持在后台导出 PNG、在报告页切换查看；每日定时推送时一并推送到钉钉（第二条消息）。
+- **每日定时推送**：默认每天 17:35 生成当天【请假名单】+【未请假名单】两张图并推送到群机器人（默认钉钉，可选企业微信 / QQ）。
+- **多渠道可选**：钉钉（加签）、企业微信、QQ 群机器人，各自独立开关，单渠道失败不影响其他。
+- **名单管理工具**：命令行一键列出/添加/批量导入/删除班级名单，绕过前端与口令。
+
+---
+
+## 目录结构
+
+```
+.
+├── index.html                  # 前端单文件（填写/后台/报告/设置）
+├── config.js                   # 【本地私密】前端环境配置（gitignore，不提交）
+├── config.example.js           # 前端配置模板 → 复制为 config.js
+├── cloudbaserc.json            # 【本地私密】云函数部署配置（gitignore，不提交）
+├── cloudbaserc.example.json    # 部署配置模板 → 复制为 cloudbaserc.json
+├── db/
+│   ├── schema.sql              # 建表 + 视图 + RLS 策略 + 初始配置
+│   └── seed.sql                # 虚拟示例名单（30 人）
+├── functions/
+│   ├── hello/                  # HTTP 示例函数（连通性验证）
+│   ├── submit/                 # 学生提交/撤销请假
+│   ├── admin/                  # 班长后台（口令校验、增删改、配置）
+│   ├── dailyPush/              # 定时出图 + 多渠道推送（含 font.ttf 中文字体）
+│   └── qqCallback/             # QQ Webhook 回调（捕获 group_openid，可选）
+├── tools/
+│   ├── roster.js               # 名单管理命令行工具
+│   ├── config.json             # 【本地私密】工具凭据（gitignore，不提交）
+│   └── config.example.json     # 工具配置模板
+├── .gitignore                  # 排除所有私密文件与依赖
+└── README.md
+```
+
+**可以安全提交到 GitHub 的文件**：`index.html`、`config.example.js`、`cloudbaserc.example.json`、`db/*`、`functions/*/index.js`、`functions/*/package.json`、`functions/dailyPush/font.ttf`、`functions/*/scf_bootstrap`、`tools/roster.js`、`tools/config.example.json`、`.gitignore`、`README.md`。
+
+**绝对不要提交**：`config.js`、`cloudbaserc.json`、`tools/config.json`（已写入 `.gitignore`）。
+
+---
+
+## 从零部署
+
+### 前置条件
+
+1. 一个腾讯云账号，开通 **云开发 CloudBase**（国内站），创建一个环境（记录 **环境 ID**）。
+2. 环境内开通 **PostgreSQL 数据库**（体验环境/按量环境均可）。
+3. 本地安装 **Node.js 18+** 与 **CloudBase CLI**：
+   ```bash
+   npm install -g @cloudbase/cli
+   tcb login
+   ```
+4. 在控制台创建两个 **API Key**：
+   - **发布公钥 Publishable Key**（匿名只读）：给前端 `config.js` 的 `publishableKey` 用。
+   - **服务端 API Key**（服务角色）：给云函数 `CLOUDBASE_APIKEY` 和名单工具用。
+
+### 步骤 1：初始化数据库
+
+在 CloudBase 控制台的数据库面板（或 `tcb db execute`）依次执行：
+
+```bash
+tcb db execute --sql "$(cat db/schema.sql)"
+tcb db execute --sql "$(cat db/seed.sql)"
+```
+
+`schema.sql` 会创建 `roster` / `leaves` / `app_config` 三张表、`config_public` 视图和匿名读策略，并写入示例配置（`class_name=示例班级`、默认口令 `admin888`）。`seed.sql` 写入 30 名虚拟同学。
+
+> 默认口令哈希：`pass_salt=demo-salt-2026`，`admin_pass_hash=sha256(pass_salt + 'admin888')`。上线后请在后台「设置」页修改口令。
+
+### 步骤 2：配置本地凭据文件
+
+```bash
+cp config.example.js config.js
+cp cloudbaserc.example.json cloudbaserc.json
+cp tools/config.example.json tools/config.json
+```
+
+分别填入：
+
+- `config.js`：`envId`、`region`、`publishableKey`（发布公钥）。
+- `cloudbaserc.json`：把 `YOUR_ENV_ID` 全部替换为你的环境 ID；`dailyPush` 的 `CLOUDBASE_APIKEY` 填服务端 API Key。
+- `tools/config.json`：`envId`、`region`、`serverApiKey`（服务端 API Key）。
+
+> 这三个文件已加入 `.gitignore`，仅存在于本地，不会进入仓库。
+
+### 步骤 3：部署云函数
+
+```bash
+tcb fn deploy hello --force
+tcb fn deploy submit --force
+tcb fn deploy admin --force
+tcb fn deploy dailyPush --force
+tcb fn deploy qqCallback --force
+```
+
+> `dailyPush` 依赖 `@cloudbase/js-sdk` 和 `@napi-rs/canvas`。仓库未提交 `node_modules`，部署前需在 `functions/dailyPush/` 下执行 `npm install`（用国内镜像更快：`npm install --registry=https://registry.npmmirror.com`），并确认 `font.ttf` 与 `index.js` 同目录。提交到 GitHub 时可忽略 `node_modules`（`.gitignore` 已配置），但部署机上需能安装依赖。
+
+### 步骤 4：部署前端
+
+```bash
+tcb hosting deploy index.html -e <你的环境ID>
+tcb hosting deploy config.js   -e <你的环境ID>
+```
+
+两个文件都要上传（`index.html` 通过 `<script src="./config.js">` 读取环境配置）。
+
+### 步骤 5：设置每日定时推送
+
+```bash
+tcb fn trigger create dailyPush --trigger-name daily1735 --cron "0 35 17 * * * *"
+```
+
+cron 为 7 位（秒 分 时 日 月 周 年）。上例为每天 17:35（服务器按北京时间计算应报日期）。
+
+### 步骤 6：配置群机器人
+
+登录班长后台 → 「设置」页，按需要开启渠道并填入凭据：
+
+- **钉钉**（默认）：填 Webhook 地址（`...access_token=xxx`）；若设了加签，再填 `SEC` 开头的密钥。
+- **企业微信**：填群机器人 Webhook。
+- **QQ**（可选）：填 AppID / AppSecret；把回调地址填到 QQ 开放平台并订阅群事件，机器人入群后 `group_openid` 会自动写入。
+
+只想用钉钉时，保持「钉钉」开、其他两个关即可（默认即如此）。
+
+#### 推送图片的缓存机制
+
+每天推送的请假名单图与未请假名单图会上传到 CloudBase 存储 `reports` bucket 并通过公网直链发给群机器人。**图片文件名带内容哈希**：
+
+```
+leave-2026-11-29-847b29f5.png
+present-2026-11-29-9c728102.png
+```
+
+哈希取图片内容的 MD5 前 8 位。这样名单内容一变，文件名和直链就跟着变，CDN 与钉钉客户端不会把新图误缓存成旧图。若改成固定文件名（如 `leave-2026-11-29.png`），在名单更新后重新推送，就可能出现「文字统计是本次实时数据、图片却是上一次旧快照」的错位——文字说 0 人、图片却显示几人，或未请假图里混进了请假人的名字。遇到这种图文不符，先确认图片直链是否每天随内容变化。
+
+---
+
+## 名单管理工具
+
+`tools/roster.js` 通过服务端 API Key 直接读写数据库，无需前端/口令：
+
+```bash
+node tools/roster.js list                   # 列出班级名单
+node tools/roster.js add 张三 李四           # 追加姓名
+node tools/roster.js import names.txt       # 批量导入（每行一个姓名，跳过重复）
+node tools/roster.js replace names.txt      # 用文件整体替换名单
+node tools/roster.js remove 张三            # 删除姓名
+node tools/roster.js reset                  # 清空名单（危险）
+node tools/roster.js leaves                 # 查看全部请假记录
+node tools/roster.js leaves 2026-11-29      # 查看指定日期
+node tools/roster.js clear-leaves           # 清空请假记录（危险）
+node tools/roster.js class "示例班级"       # 修改班级名称
+```
+
+> 工具依赖 `@cloudbase/js-sdk`，会优先复用 `functions/dailyPush/node_modules`；若无，请在 `tools/` 下执行 `npm install @cloudbase/js-sdk@3.11.2`。
+
+---
+
+## 口令机制
+
+- 存储：`admin_pass_hash = sha256(pass_salt + 明文口令)`，`pass_salt` 为随机串。
+- 默认：口令 `admin888`，salt `demo-salt-2026`。
+- 修改：后台「设置」页填新口令即可（自动换 salt 重算哈希）；或执行：
+  ```bash
+  node -e "const c=require('crypto'),s=c.randomBytes(4).toString('hex');console.log(s,c.createHash('sha256').update(s+'新口令').digest('hex'))"
+  ```
+  再用 SQL 更新 `app_config.pass_salt` 与 `admin_pass_hash`。
+
+---
+
+## 数据模型
+
+| 表 | 说明 |
+|---|---|
+| `roster(id, name, sort_order)` | 班级名单 |
+| `leaves(id, leave_date, name, slot, reason, created_at, updated_at)` | 请假记录，`UNIQUE(leave_date,name)` |
+| `app_config(key, class_name, slots, deadline, pass_salt, admin_pass_hash, push_token, channels, wecom_webhook, dingtalk_webhook, dingtalk_secret, qq_appid, qq_appsecret, qq_group_openid)` | 全局配置（密钥字段只存服务端） |
+
+`config_public` 视图只暴露 `key / class_name / slots / deadline`，前端匿名读取，密钥字段不会泄露。
+
+---
+
+## 安全注意事项
+
+1. **私密文件不提交**：`config.js`、`cloudbaserc.json`、`tools/config.json` 含环境凭据，务必保持 gitignore。
+2. **群机器人 Webhook / 加签密钥**等同于"往群里发消息的钥匙"，不要发到公开渠道或截图外传。泄露后删除机器人重建并更新配置。
+3. **服务端 API Key** 拥有管理员权限，只在云函数环境变量与本地工具配置中使用，绝不下发到前端。
+4. **默认口令 `admin888`** 仅供演示，正式使用请在后台修改。
+5. 发布公钥（Publishable Key）设计为可公开，但仍建议只给必要的匿名读权限。
+
+---
+
+## 常见问题
+
+- **页面显示"初始化失败"/姓名列表为空**：检查 `config.js` 的 `envId`/`publishableKey` 是否正确；确认前端资源中 `config.js` 与 `index.html` 同目录部署；在云开发控制台确认已开启所需的登录方式（匿名登录）并且 `config_public`/`roster`/`leaves` 的匿名读策略已创建。
+- **定时不推送**：用 `tcb fn detail dailyPush` 查看 Triggers 是否正确；确认后台设置里对应渠道已开启且凭据已填。
+- **钉钉推送报加签错误**：确认 Webhook 与 `SEC` 密钥配对正确，服务器时间与北京时间一致。
+- **名单图片中文方框**：确认 `functions/dailyPush/font.ttf` 存在且为可渲染中文的字体文件。
+- **推送文字说 0 人但图片里有人 / 图文不符**：这是图片 URL 被缓存的旧快照。确认 `dailyPush` 上传的文件名带内容哈希（见「推送图片的缓存机制」），不要改回固定文件名；重新部署 `dailyPush` 后再推送。
+- **QQ 拿不到 group_openid**：确认回调地址公网可访问、已在 QQ 开放平台订阅群事件，并把机器人移出群后重新拉入触发 `GROUP_ADD_ROBOT` 事件。
+
+---
+
+## 开源许可
+
+本项目可自由使用与修改。示例名单、班级名均为虚拟数据，不含任何真实个人信息。

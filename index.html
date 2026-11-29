@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<title>示例班级 · 晚自习请假</title>
+<style>
+:root{
+  --color-ink:#111111;
+  --color-paper:#fafafa;
+  --color-deep-grey:#444444;
+  --color-mid-grey:#666666;
+  --color-light-grey:#999999;
+  --color-border-grey:#e5e5e5;
+  --surface-panel:#f5f5f5;
+  --surface-hover-panel:#ebebeb;
+  --font-sans:'Helvetica Neue',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --text-display:44px; --text-heading:32px; --text-subheading:22px;
+  --text-body-lg:16px; --text-body:13px; --text-label:11px;
+  --w-light:300; --w-regular:400; --w-medium:500;
+  --sp-8:8px; --sp-16:16px; --sp-24:24px; --sp-32:32px; --sp-48:48px; --sp-64:64px; --sp-96:96px; --sp-160:160px;
+  --r:2px;
+  --dur:700ms; --ease:ease-in-out;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{
+  background:var(--color-paper);color:var(--color-ink);font-family:var(--font-sans);
+  font-size:var(--text-body-lg);font-weight:var(--w-light);line-height:1.8;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+h1,h2,h3{margin:0;font-weight:var(--w-light);letter-spacing:-.01em;line-height:1.3}
+button,input,textarea,select{font-family:inherit;font-size:var(--text-body-lg);color:inherit;font-weight:var(--w-light)}
+button{cursor:pointer;border:none;background:none;padding:0}
+:focus-visible{outline:1px solid var(--color-ink);outline-offset:3px;border-radius:var(--r)}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:30;height:calc(56px + env(safe-area-inset-top));
+  padding:env(safe-area-inset-top) var(--sp-24) 0;
+  background:var(--color-paper);border-bottom:1px solid var(--color-border-grey)}
+.nav-in{max-width:1040px;height:56px;margin:0 auto;display:flex;align-items:center;gap:var(--sp-16)}
+.nav-title{font-size:var(--text-body);font-weight:var(--w-medium);letter-spacing:.02em}
+.nav-cta{margin-left:auto;font-size:var(--text-label);font-weight:var(--w-medium);
+  letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink);
+  transition:color var(--dur) var(--ease)}
+.nav-cta:hover{color:var(--color-light-grey)}
+.mode-pill{display:none}
+
+/* page */
+.page{max-width:640px;margin:0 auto;padding:var(--sp-48) var(--sp-24) calc(160px + env(safe-area-inset-bottom))}
+.page-wide{max-width:1040px}
+.card{background:var(--surface-panel);border:1px solid var(--color-border-grey);
+  border-radius:var(--r);padding:var(--sp-32);
+  transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.card:hover{background:var(--surface-hover-panel);border-color:var(--color-light-grey)}
+.section{margin-top:var(--sp-64)}
+
+/* hero */
+.hero{padding:var(--sp-48) var(--sp-32)}
+.hero-label{font-size:var(--text-label);font-weight:var(--w-medium);letter-spacing:.2em;text-transform:uppercase;color:var(--color-light-grey)}
+.hero-badge{display:inline-block;margin-top:var(--sp-24);font-size:var(--text-label);font-weight:var(--w-medium);
+  letter-spacing:.2em;text-transform:uppercase;color:var(--color-mid-grey);
+  border:1px solid var(--color-border-grey);border-radius:var(--r);padding:6px 12px}
+.hero-date{margin:var(--sp-16) 0 0;font-size:clamp(32px,9vw,var(--text-display));font-weight:var(--w-light);line-height:1.15;letter-spacing:-.01em}
+.hero-sub{margin:var(--sp-24) 0 0;font-size:var(--text-body-lg);color:var(--color-mid-grey);line-height:1.8}
+.hero-foot{margin-top:var(--sp-32);padding-top:var(--sp-24);border-top:1px solid var(--color-border-grey);
+  display:flex;flex-wrap:wrap;gap:var(--sp-16);align-items:center}
+.hero-meta{font-size:var(--text-body);color:var(--color-light-grey)}
+.hero-deadline{font-size:var(--text-body);font-weight:var(--w-medium);color:var(--color-ink);
+  border:1px solid var(--color-border-grey);border-radius:var(--r);padding:6px 12px}
+
+/* section head */
+.sec-title{font-size:var(--text-subheading);font-weight:var(--w-light);letter-spacing:-.01em}
+.sec-head{display:flex;align-items:baseline;gap:var(--sp-16);margin-bottom:var(--sp-24)}
+.sec-note{margin-left:auto;font-size:var(--text-body);color:var(--color-light-grey)}
+
+/* controls */
+.chipset{display:grid;gap:var(--sp-16)}
+.pill{min-height:52px;border-radius:var(--r);background:var(--surface-panel);
+  border:1px solid var(--color-border-grey);color:var(--color-mid-grey);
+  font-size:var(--text-body-lg);font-weight:var(--w-light);display:flex;align-items:center;
+  justify-content:center;gap:var(--sp-8);padding:12px 20px;
+  transition:color var(--dur) var(--ease),background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.pill:hover{color:var(--color-deep-grey);border-color:var(--color-light-grey)}
+.pill.sel{background:var(--color-ink);border-color:var(--color-ink);color:var(--color-paper)}
+
+/* name grid — 居中对称：末行不足也能视觉居中 */
+.name-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--sp-16)}
+.name-btn{flex:0 0 calc((100% - 2*var(--sp-16))/3);min-height:52px;border-radius:var(--r);background:var(--surface-panel);
+  border:1px solid var(--color-border-grey);font-size:var(--text-body-lg);font-weight:var(--w-light);
+  display:flex;align-items:center;justify-content:center;gap:var(--sp-8);padding:10px 8px;color:var(--color-ink);
+  transition:color var(--dur) var(--ease),background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.name-btn:hover{border-color:var(--color-light-grey)}
+.name-btn .dot{width:5px;height:5px;border-radius:50%;background:var(--color-ink);flex:none;opacity:0;transition:opacity var(--dur) var(--ease)}
+.name-btn.taken .dot{opacity:1}
+.name-btn.taken{color:var(--color-light-grey)}
+.name-btn.sel{background:var(--color-ink);border-color:var(--color-ink);color:var(--color-paper)}
+.name-btn.sel .dot{background:var(--color-paper);opacity:1}
+
+/* slot */
+.slot-btn{justify-content:space-between;min-height:56px;padding:14px var(--sp-24)}
+.slot-btn small{font-size:var(--text-body);font-weight:var(--w-light);color:var(--color-light-grey)}
+.slot-btn.sel small{color:var(--color-border-grey)}
+.slot-btn .tick{opacity:0;font-size:var(--text-body-lg);transition:opacity var(--dur) var(--ease)}
+.slot-btn.sel .tick{opacity:1}
+
+/* custom time */
+.custom-time{margin-top:var(--sp-16);display:flex;align-items:center;gap:var(--sp-16);flex-wrap:wrap}
+.custom-time input{flex:1;min-width:132px;min-height:52px;padding:12px 16px;
+  background:var(--surface-panel);border:1px solid var(--color-border-grey);border-radius:var(--r);
+  font-size:var(--text-body)}
+.custom-time input:focus{outline:none;border-color:var(--color-ink)}
+.ct-dash{color:var(--color-light-grey);font-size:var(--text-body)}
+
+/* reason */
+.chips{display:flex;gap:var(--sp-16);flex-wrap:wrap;margin-bottom:var(--sp-16)}
+.chip{min-height:44px;padding:0 20px;border-radius:var(--r);background:var(--surface-panel);
+  border:1px solid var(--color-border-grey);font-size:var(--text-body);font-weight:var(--w-light);color:var(--color-mid-grey);
+  transition:color var(--dur) var(--ease),background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.chip:hover{color:var(--color-deep-grey)}
+.chip.sel{background:var(--color-ink);border-color:var(--color-ink);color:var(--color-paper)}
+textarea{width:100%;min-height:112px;padding:16px;border:1px solid var(--color-border-grey);
+  border-radius:var(--r);background:var(--surface-panel);resize:vertical;line-height:1.8;font-size:var(--text-body)}
+textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
+
+/* submit bar */
+.submit-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;
+  background:var(--color-paper);border-top:1px solid var(--color-border-grey);
+  padding:var(--sp-16) var(--sp-24) calc(var(--sp-16) + env(safe-area-inset-bottom))}
+.submit-in{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:var(--sp-16)}
+.feedback{font-size:var(--text-body);color:var(--color-light-grey);text-align:center;
+  display:flex;align-items:center;justify-content:center;gap:var(--sp-8)}
+.feedback .dot{width:5px;height:5px;border-radius:50%;background:var(--color-ink);flex:none}
+.feedback b{color:var(--color-ink);font-weight:var(--w-medium)}
+.btn-primary{width:100%;min-height:54px;border-radius:var(--r);background:var(--color-ink);
+  color:var(--color-paper);font-size:var(--text-label);font-weight:var(--w-medium);
+  letter-spacing:.2em;text-transform:uppercase;padding:16px 32px;
+  transition:background var(--dur) var(--ease)}
+.btn-primary:hover{background:var(--color-deep-grey)}
+.btn-primary[disabled]{opacity:.5}
+.btn-primary.done{background:var(--surface-panel);border:1px solid var(--color-border-grey);color:var(--color-ink)}
+.btn-primary.done:hover{background:var(--surface-hover-panel)}
+.btn-text{min-height:44px;font-size:var(--text-body);color:var(--color-light-grey);
+  transition:color var(--dur) var(--ease)}
+.btn-text:hover{color:var(--color-deep-grey)}
+.btn-text.danger{color:var(--color-mid-grey)}
+.btn-text:disabled{opacity:.4}
+
+/* admin */
+.datenav{display:flex;align-items:center;gap:var(--sp-16)}
+.datenav .nav-btn{width:52px;height:52px;border-radius:var(--r);background:var(--surface-panel);
+  border:1px solid var(--color-border-grey);font-size:22px;color:var(--color-ink);font-weight:var(--w-light);
+  transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.datenav .nav-btn:hover{background:var(--surface-hover-panel);border-color:var(--color-light-grey)}
+.dn-mid{flex:1;text-align:center}
+.dn-date{font-size:var(--text-subheading);font-weight:var(--w-light);letter-spacing:-.01em}
+.dn-note{font-size:var(--text-body);color:var(--color-light-grey);margin-top:var(--sp-8)}
+
+.stats{display:flex;gap:var(--sp-16);flex-wrap:wrap}
+.stat{background:var(--surface-panel);border:1px solid var(--color-border-grey);border-radius:var(--r);
+  padding:11px 20px;font-size:var(--text-body);color:var(--color-light-grey)}
+.stat b{color:var(--color-ink);font-size:var(--text-body-lg);font-weight:var(--w-medium);margin-right:5px}
+
+.list-card{background:var(--surface-panel);border:1px solid var(--color-border-grey);border-radius:var(--r);
+  padding:var(--sp-8) var(--sp-32);overflow:hidden}
+.list-head{display:grid;grid-template-columns:32px 1fr 132px;gap:var(--sp-16);padding:20px 0 12px;
+  font-size:var(--text-label);font-weight:var(--w-medium);letter-spacing:.2em;text-transform:uppercase;
+  color:var(--color-light-grey);border-bottom:1px solid var(--color-border-grey)}
+.arow{display:grid;grid-template-columns:32px 1fr 132px;gap:var(--sp-16);align-items:center;
+  padding:22px 0;border-bottom:1px solid var(--color-border-grey);opacity:0;animation:fade var(--dur) var(--ease) forwards}
+.arow:last-child{border-bottom:none}
+@keyframes fade{to{opacity:1}}
+.a-no{font-size:var(--text-body);color:var(--color-light-grey)}
+.a-name{font-size:var(--text-body-lg);font-weight:var(--w-medium)}
+.a-slot{margin-top:5px;font-size:var(--text-body);color:var(--color-light-grey)}
+.a-reason{margin-top:var(--sp-8);font-size:var(--text-body);color:var(--color-ink);word-break:break-all}
+.a-time{margin-top:var(--sp-8);font-size:var(--text-label);color:var(--color-light-grey)}
+.a-ops{display:flex;gap:var(--sp-16);justify-content:flex-end}
+.a-ops .btn-text{min-height:48px;min-width:60px;padding:0 14px;border:1px solid var(--color-border-grey);
+  border-radius:var(--r);background:var(--surface-panel);display:inline-flex;align-items:center;justify-content:center;
+  white-space:nowrap}
+.a-ops .btn-text:hover{border-color:var(--color-light-grey);background:var(--surface-hover-panel)}
+
+.panel{margin-top:var(--sp-32)}
+.panel h3{font-size:var(--text-subheading);font-weight:var(--w-light);margin-bottom:var(--sp-8)}
+.panel-note{font-size:var(--text-body);color:var(--color-light-grey);margin:var(--sp-16) 0 0}
+.btn-row{display:flex;gap:var(--sp-16);flex-wrap:wrap;margin-top:var(--sp-24)}
+.btn-line{min-height:52px;padding:0 26px;border-radius:var(--r);background:var(--surface-panel);
+  border:1px solid var(--color-border-grey);font-size:var(--text-body-lg);font-weight:var(--w-light);
+  transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease)}
+.btn-line:hover{background:var(--surface-hover-panel);border-color:var(--color-light-grey)}
+.btn-line.main{background:var(--color-ink);border-color:var(--color-ink);color:var(--color-paper)}
+.btn-line.main:hover{background:var(--color-deep-grey)}
+
+.field{margin-bottom:var(--sp-24)}
+.field label{display:block;font-size:var(--text-label);font-weight:var(--w-medium);letter-spacing:.2em;text-transform:uppercase;color:var(--color-light-grey);margin-bottom:var(--sp-8)}
+.field input,.field textarea{width:100%;min-height:52px;padding:14px 16px;border:1px solid var(--color-border-grey);
+  border-radius:var(--r);background:var(--surface-panel);font-size:var(--text-body)}
+.roster-edit{max-height:320px;overflow:auto;background:var(--surface-panel);border:1px solid var(--color-border-grey);border-radius:var(--r);padding:12px}
+.re-item{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.re-item input{flex:1;min-height:48px;padding:12px 14px;background:var(--color-paper);border:1px solid var(--color-border-grey);border-radius:var(--r);font-size:var(--text-body)}
+.re-item button{width:44px;height:44px;border-radius:var(--r);background:var(--color-paper);border:1px solid var(--color-border-grey);font-size:var(--text-body);color:var(--color-mid-grey);flex:none;transition:color var(--dur) var(--ease)}
+.re-item button:hover{color:var(--color-ink)}
+.empty{background:var(--surface-panel);border:1px solid var(--color-border-grey);border-radius:var(--r);
+  padding:64px 24px;text-align:center;color:var(--color-light-grey);font-size:var(--text-body-lg)}
+
+/* report / overlay / modal */
+.report-wrap{max-width:640px;margin:0 auto;padding:var(--sp-48) var(--sp-24) calc(64px + env(safe-area-inset-bottom));text-align:center}
+.report-wrap img{width:100%;border-radius:var(--r);background:var(--surface-panel);border:1px solid var(--color-border-grey)}
+.save-tip{margin:var(--sp-32) 0 var(--sp-8);font-size:var(--text-subheading);font-weight:var(--w-light);letter-spacing:-.01em}
+.save-sub{font-size:var(--text-body);color:var(--color-light-grey)}
+.overlay{position:fixed;inset:0;z-index:80;background:rgba(17,17,17,.9);display:flex;
+  flex-direction:column;align-items:center;justify-content:center;padding:var(--sp-24);overflow:auto}
+.overlay img{max-width:100%;border-radius:var(--r);background:var(--surface-panel)}
+.overlay .save-tip{color:var(--color-paper)}
+.overlay .save-sub{color:var(--color-light-grey)}
+.overlay .close{position:absolute;top:calc(20px + env(safe-area-inset-top));right:20px;
+  width:44px;height:44px;border-radius:var(--r);background:rgba(255,255,255,.14);color:var(--color-paper);font-size:22px;
+  transition:background var(--dur) var(--ease)}
+.overlay .close:hover{background:rgba(255,255,255,.24)}
+.modal{position:fixed;inset:0;z-index:90;background:rgba(17,17,17,.5);display:flex;
+  align-items:center;justify-content:center;padding:var(--sp-24);animation:fade var(--dur) var(--ease) forwards;opacity:0}
+.modal-box{background:var(--color-paper);border:1px solid var(--color-border-grey);border-radius:var(--r);
+  padding:var(--sp-32);width:100%;max-width:420px}
+.modal-box h3{font-size:var(--text-subheading);font-weight:var(--w-light);margin-bottom:var(--sp-8)}
+.modal-box p{font-size:var(--text-body);color:var(--color-light-grey);margin:0 0 var(--sp-24)}
+.modal-box input,.modal-box textarea{width:100%;min-height:52px;padding:14px 16px;border:1px solid var(--color-border-grey);
+  border-radius:var(--r);background:var(--surface-panel);margin-bottom:var(--sp-16);font-size:var(--text-body)}
+.toast{position:fixed;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));
+  transform:translateX(-50%);z-index:120;background:var(--color-ink);color:var(--color-paper);
+  padding:13px 24px;border-radius:var(--r);font-size:var(--text-body);max-width:84vw;text-align:center;
+  animation:fade var(--dur) var(--ease) forwards;opacity:0}
+.admin-entry{margin-top:var(--sp-96);text-align:center}
+
+@media (min-width:800px){
+  .hero{padding:var(--sp-48)}
+  .section{margin-top:var(--sp-96)}
+}
+@media (max-width:520px){
+  .list-head{display:none}
+  .arow{grid-template-columns:28px 1fr;row-gap:12px}
+  .a-ops{grid-column:2;justify-content:flex-start}
+  .card{padding:var(--sp-24)}
+  .hero{padding:var(--sp-32) var(--sp-24)}
+  .list-card{padding:var(--sp-8) var(--sp-24)}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-in">
+    <div class="nav-title" id="brandClass">示例班级</div>
+    <span class="mode-pill" id="modeTag" hidden>本地预览</span>
+    <button class="nav-cta" id="adminEntry">班长入口</button>
+  </div>
+</header>
+
+<!-- ========== 视图 A：填写页 ========== -->
+<main class="page" id="viewForm">
+
+  <section class="card hero">
+    <div class="hero-label">本次填报日期</div>
+    <div class="hero-badge" id="dcWhen">今天</div>
+    <h1 class="hero-date" id="dcMain">11月30日 · 周一</h1>
+    <p class="hero-sub" id="dcSub"></p>
+    <div class="hero-foot">
+      <span class="hero-deadline" id="dcStamp">17:30 截止</span>
+      <span class="hero-meta" id="dcFoot"></span>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title">姓名</h2>
+      <span class="sec-note">点选自己的名字</span>
+    </div>
+    <div class="name-grid" id="nameGrid"></div>
+  </section>
+
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title">请假时段</h2>
+      <span class="sec-note">二选一</span>
+    </div>
+    <div class="chipset" id="slotList"></div>
+    <div class="custom-time" id="customTime" hidden>
+      <input type="time" id="ctStart" value="18:00" aria-label="开始时间">
+      <span class="ct-dash">至</span>
+      <input type="time" id="ctEnd" value="19:30" aria-label="结束时间">
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title">原因</h2>
+      <span class="sec-note">自由填写</span>
+    </div>
+    <div class="chips" id="reasonChips">
+      <button class="chip" data-r="生病">生病</button>
+      <button class="chip" data-r="有事">有事</button>
+      <button class="chip" data-r="其他">其他</button>
+    </div>
+    <textarea id="reasonInput" rows="3" placeholder="例：发烧去诊所 / 家里有事" aria-label="请假原因"></textarea>
+  </section>
+
+  <div class="admin-entry">
+    <button class="btn-text" id="adminEntryBottom">— 班长入口 —</button>
+  </div>
+</main>
+
+<div class="submit-bar" id="submitBar">
+  <div class="submit-in">
+    <div class="feedback" id="feedback" hidden><span class="dot"></span><span id="feedbackText"></span></div>
+    <button class="btn-primary" id="submitBtn">提交请假</button>
+    <button class="btn-text danger" id="revokeBtn" hidden>撤销本次请假</button>
+  </div>
+</div>
+
+<!-- ========== 视图 B：班长后台 ========== -->
+<div class="page page-wide" id="viewAdmin" hidden>
+
+  <div class="datenav">
+    <button class="nav-btn" id="dPrev" aria-label="前一天">‹</button>
+    <div class="dn-mid">
+      <div class="dn-date" id="dDate"></div>
+      <div class="dn-note" id="dNote"></div>
+    </div>
+    <button class="nav-btn" id="dNext" aria-label="后一天">›</button>
+  </div>
+
+  <div class="btn-row" style="margin-top:32px">
+    <button class="btn-line" id="dToday">回到应报日</button>
+    <button class="btn-line" id="dSimulate">模拟换日</button>
+    <button class="btn-line" id="dSettings">设置</button>
+    <button class="btn-line" id="dLogout">退出</button>
+  </div>
+
+  <div class="stats section" id="stats"></div>
+
+  <div class="section">
+    <div class="list-card" id="adminList"></div>
+  </div>
+
+  <div class="panel section">
+    <h3>导出</h3>
+    <div class="btn-row">
+      <button class="btn-line main" id="expPng">请假名单 PNG</button>
+      <button class="btn-line" id="expPresentPng">未请假名单 PNG</button>
+      <button class="btn-line" id="expCsv">导出 Excel CSV</button>
+      <button class="btn-line" id="expJson">备份 JSON</button>
+      <button class="btn-line" id="openReport">报告页</button>
+    </div>
+    <p class="panel-note">微信内文件下载不可靠：PNG 生成后长按图片 → 保存到相册；CSV 建议用系统浏览器打开本页下载。</p>
+  </div>
+
+  <div class="panel" id="settingsPanel" hidden>
+    <h3>设置</h3>
+    <div class="field"><label for="setClass">班级名</label><input id="setClass"></div>
+    <div class="field"><label for="setSlots">时段选项（每行一个）</label><textarea id="setSlots" rows="3"></textarea></div>
+    <div class="field"><label for="setDeadline">截止 / 换日时刻（HH:MM）</label><input id="setDeadline" placeholder="17:30"></div>
+
+    <label style="display:block;font-size:11px;letter-spacing:.2em;color:var(--color-light-grey);margin:24px 0 8px">每日推送渠道（17:35）</label>
+    <div class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="chWecom" style="width:auto"><label for="chWecom" style="margin:0">企业微信群机器人</label></div>
+    <div class="field"><input id="setWecomHook" placeholder="企业微信 Webhook 地址"></div>
+    <div class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="chDingtalk" style="width:auto"><label for="chDingtalk" style="margin:0">钉钉群机器人</label></div>
+    <div class="field"><input id="setDingHook" placeholder="钉钉 Webhook（access_token）"></div>
+    <div class="field"><input id="setDingSecret" placeholder="钉钉加签密钥 SEC…（没设加签可留空）"></div>
+    <div class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="chQq" style="width:auto"><label for="chQq" style="margin:0">QQ 群机器人</label></div>
+    <div class="field"><input id="setQqAppid" placeholder="QQ AppID"></div>
+    <div class="field"><input id="setQqAppsecret" placeholder="QQ AppSecret（留空保持原值）"></div>
+    <div class="field"><input id="setQqGroup" placeholder="QQ 群 OpenID（机器人入群后自动获取）"></div>
+    <p class="panel-note" style="margin:4px 0 12px">QQ 群 OpenID 可留空：在 QQ 开放平台把回调地址填为 <code id="qqCallbackUrl">（部署后显示）</code>，把机器人拉进群即可自动获取。</p>
+
+    <div class="field"><label for="setPass">修改班长口令</label><input id="setPass" type="password" placeholder="留空则不修改"></div>
+
+    <label style="display:block;font-size:11px;letter-spacing:.2em;color:var(--color-light-grey);margin:24px 0 8px">全班名单（顺序即网格顺序）</label>
+    <div class="roster-edit" id="rosterEdit"></div>
+    <div class="btn-row">
+      <button class="btn-line" id="rosterAdd">添加一人</button>
+      <button class="btn-line main" id="saveSettings">保存全部设置</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 视图 C：报告页（只读出图） ========== -->
+<div class="report-wrap" id="viewReport" hidden>
+  <img id="reportImg" alt="晚自习请假名单">
+  <div class="save-tip">长按图片 → 保存到相册</div>
+  <div class="save-sub" id="reportSub"></div>
+  <div class="btn-row" style="justify-content:center">
+    <button class="btn-line main" id="reportTabLeave">请假名单</button>
+    <button class="btn-line" id="reportTabPresent">未请假名单</button>
+  </div>
+  <div class="btn-row" style="justify-content:center">
+    <button class="btn-line" id="reportBack">返回填写页</button>
+  </div>
+</div>
+
+<div id="overlayHost"></div>
+
+<script src="./config.js"></script>
+<script src="https://static.cloudbase.net/cloudbase-js-sdk/3.11.2/cloudbase.full.js"></script>
+<script>
+(function(){
+'use strict';
+
+/* ============================================================
+   0. 配置
+   ============================================================ */
+/* 运行环境配置：优先取同目录 config.js 注入的 window.APP_CONFIG，
+   未注入时使用占位符（开源仓库默认状态，需按 README 配置 config.js）。 */
+const _CFG=(typeof window!=='undefined'&&window.APP_CONFIG)||{};
+const ENV=_CFG.envId||'YOUR_ENV_ID';
+const REGION=_CFG.region||'ap-shanghai';
+const PUBKEY=_CFG.publishableKey||'YOUR_PUBLISHABLE_KEY';
+const LS_P='ylxq_';
+const CFG_DEFAULT={className:'示例班级',slots:['18:00-19:30','自选时段'],deadline:'17:30',pushToken:'',channels:{wecom:false,dingtalk:true,qq:false},wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',dingtalkSecretSet:false,qqAppid:'',qqAppsecret:'',qqAppsecretSet:false,qqGroupOpenid:''};
+/* 显示层：去掉历史数据里的「全程」前缀，只保留时间段 */
+function slotText(s){return String(s==null?'':s).replace(/^全程\s*/,'');}
+
+/* ============================================================
+   1. 时间（Asia/Shanghai）
+   ============================================================ */
+function shParts(d){
+  d=d||new Date();
+  const p={};
+  new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',
+    day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
+    .formatToParts(d).forEach(x=>{p[x.type]=x.value;});
+  return {y:+p.year,m:+p.month,d:+p.day,hh:(+p.hour)%24,mm:+p.minute,ss:+p.second};
+}
+const pad=n=>(n<10?'0':'')+n;
+function ymdStr(d){const p=shParts(d);return p.y+'-'+pad(p.m)+'-'+pad(p.d);}
+function addDays(ymd,n){
+  const a=ymd.split('-').map(Number);
+  const dt=new Date(Date.UTC(a[0],a[1]-1,a[2]));dt.setUTCDate(dt.getUTCDate()+n);
+  return dt.toISOString().slice(0,10);
+}
+const WEEK=['周日','周一','周二','周三','周四','周五','周六'];
+function weekday(ymd){const a=ymd.split('-').map(Number);return WEEK[new Date(Date.UTC(a[0],a[1]-1,a[2])).getUTCDay()];}
+function mdText(ymd){const a=ymd.split('-').map(Number);return a[1]+'月'+a[2]+'日';}
+function toMin(hhmm){const a=String(hhmm||'').split(':');return (+a[0]||0)*60+(+a[1]||0);}
+function nowMin(){const p=shParts();return p.hh*60+p.mm;}
+function nowIso(){const p=shParts();return p.y+'-'+pad(p.m)+'-'+pad(p.d)+'T'+pad(p.hh)+':'+pad(p.mm)+':'+pad(p.ss)+'+08:00';}
+
+/* ============================================================
+   2. 云端数据层（PG + 云函数）
+   ============================================================ */
+let app,auth,db;
+let CFG=Object.assign({},CFG_DEFAULT);
+let ROSTER=[];
+let LEAVES={};
+let PWD=sessionStorage.getItem(LS_P+'pwd')||'';
+
+function mapCfg(r){return {className:r.class_name,slots:r.slots,deadline:r.deadline,pushToken:r.push_token||'',channels:r.channels||CFG_DEFAULT.channels,wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',qqAppid:'',qqAppsecret:'',qqGroupOpenid:''};}
+function cfgFromAdmin(c){return {className:c.className,slots:c.slots,deadline:c.deadline,pushToken:c.pushToken||'',channels:c.channels||CFG_DEFAULT.channels,wecomWebhook:c.wecomWebhook||'',dingtalkWebhook:c.dingtalkWebhook||'',dingtalkSecret:'',dingtalkSecretSet:!!c.dingtalkSecretSet,qqAppid:c.qqAppid||'',qqAppsecret:'',qqAppsecretSet:!!c.qqAppsecretSet,qqGroupOpenid:c.qqGroupOpenid||''};}
+function mapLeave(r){return {_id:(r.id!=null?r.id:r._id),date:(r.leave_date||r.date),name:r.name,slot:r.slot,reason:r.reason,createdAt:(r.created_at||r.createdAt),updatedAt:(r.updated_at||r.updatedAt)};}
+function chk(r){if(r&&r.error)throw new Error(r.error.message||String(r.error));return r;}
+function callFn(name,data){return app.callFunction({name:name,data:data}).then(function(r){return r.result||r.data||r;});}
+
+function loadConfig(){
+  return db.from('config_public').select('*').eq('key','main').then(function(r){
+    chk(r);if(!r.data.length)throw new Error('配置未初始化');
+    CFG=Object.assign({},CFG_DEFAULT,mapCfg(r.data[0]));
+  });
+}
+function loadRoster(){
+  return db.from('roster').select('*').order('sort_order').then(function(r){
+    chk(r);ROSTER=r.data.map(function(x){return {name:x.name,order:x.sort_order};});
+  });
+}
+function loadLeaves(date){
+  return db.from('leaves').select('*').eq('leave_date',date).order('created_at').then(function(r){
+    chk(r);LEAVES[date]=r.data.map(mapLeave);
+  });
+}
+function getRoster(){return ROSTER.slice().sort(function(a,b){return a.order-b.order;});}
+function leavesOf(date){return (LEAVES[date]||[]).slice().sort(function(a,b){return String(a.createdAt)<String(b.createdAt)?-1:1;});}
+
+/* 业务规则 */
+function targetDate(){return nowMin()>=toMin(CFG.deadline)?addDays(ymdStr(),1):ymdStr();}
+function isLocked(date){const t=ymdStr();if(date>t)return false;if(date<t)return true;return nowMin()>=toMin(CFG.deadline);}
+
+/* ============================================================
+   3. 工具
+   ============================================================ */
+function $(id){return document.getElementById(id);}
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+function toast(msg){
+  const old=document.querySelector('.toast');if(old)old.remove();
+  const t=el('div','toast',msg);document.body.appendChild(t);
+  setTimeout(()=>{t.remove();},2600);
+}
+function isWeChat(){return /MicroMessenger/i.test(navigator.userAgent);}
+function downloadBlob(blob,filename){
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=filename;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+
+/* ============================================================
+   4. 视图 A：填写页
+   ============================================================ */
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:30',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false};
+function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
+
+function renderDateCard(){
+  const d=effectiveTarget();
+  const isToday=(d===ymdStr());
+  $('dcWhen').textContent=isToday?'今天':'明天';
+  $('dcMain').textContent=mdText(d)+' · '+weekday(d);
+  $('dcSub').textContent=isToday
+    ?CFG.deadline+' 后自动切换为明日'
+    :'今日 '+CFG.deadline+' 已截止，现在填写明日请假';
+  $('dcStamp').textContent=CFG.deadline+' 截止';
+  $('dcFoot').textContent='晚自习 · '+CFG.slots.map(slotText).join(' / ')+'　一人一天一条，重复提交即覆盖';
+}
+
+function renderNames(){
+  const grid=$('nameGrid');grid.innerHTML='';
+  const d=effectiveTarget();
+  const taken=new Set(leavesOf(d).map(l=>l.name));
+  getRoster().forEach(r=>{
+    const b=el('button','name-btn');b.type='button';
+    b.appendChild(el('span','dot'));
+    b.appendChild(el('span',null,r.name));
+    if(taken.has(r.name))b.classList.add('taken');
+    if(S.name===r.name)b.classList.add('sel');
+    b.setAttribute('aria-pressed',S.name===r.name?'true':'false');
+    b.onclick=function(){
+      if(S.locked){toast('已提交状态，点下方按钮进入修改');return;}
+      S.name=r.name;
+      const rec=leavesOf(d).find(l=>l.name===r.name);
+      if(rec)loadRecord(rec);
+      else{S.recordId=null;S.reason='';$('reasonInput').value='';syncChips();}
+      renderNames();renderSlots();
+    };
+    grid.appendChild(b);
+  });
+}
+
+function renderSlots(){
+  const list=$('slotList');list.innerHTML='';
+  CFG.slots.forEach(label=>{
+    const b=el('button','pill slot-btn');b.type='button';
+    if(label==='自选时段'){
+      b.appendChild(el('span',null,'自选时段'));
+      b.appendChild(el('small',null,S.customStart+'–'+S.customEnd));
+    }else{
+      b.appendChild(el('span',null,slotText(label)));
+      b.appendChild(el('small',null,''));
+    }
+    b.appendChild(el('span','tick','✓'));
+    if(S.slotKey===label)b.classList.add('sel');
+    b.setAttribute('aria-pressed',S.slotKey===label?'true':'false');
+    b.onclick=function(){
+      if(S.locked){toast('已提交状态，点下方按钮进入修改');return;}
+      S.slotKey=label;renderSlots();
+    };
+    list.appendChild(b);
+  });
+  $('customTime').hidden=(S.slotKey!=='自选时段');
+}
+
+function currentSlotValue(){return S.slotKey==='自选时段'?(S.customStart+'-'+S.customEnd):slotText(S.slotKey);}
+function matchSlot(stored){
+  const preset=CFG.slots.find(s=>s!=='自选时段'&&s===stored);
+  if(preset){S.slotKey=preset;return;}
+  const m=/^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/.exec(stored||'');
+  if(m&&CFG.slots.indexOf('自选时段')>=0){
+    S.slotKey='自选时段';S.customStart=m[1];S.customEnd=m[2];
+    $('ctStart').value=m[1];$('ctEnd').value=m[2];
+  }else S.slotKey=stored||'';
+}
+function loadRecord(rec){
+  S.recordId=rec._id;matchSlot(rec.slot);
+  S.reason=rec.reason||'';$('reasonInput').value=S.reason;syncChips();
+  S.locked=true;renderSlots();renderSubmitBar();
+}
+function syncChips(){
+  document.querySelectorAll('#reasonChips .chip').forEach(c=>{
+    c.classList.toggle('sel',c.dataset.r===S.reason.trim());
+    c.setAttribute('aria-pressed',c.dataset.r===S.reason.trim()?'true':'false');
+  });
+}
+function renderSubmitBar(){
+  const btn=$('submitBtn'),fb=$('feedback'),rv=$('revokeBtn');
+  const d=effectiveTarget();
+  const n=leavesOf(d).length;
+  if(S.recordId&&S.locked){
+    btn.textContent='已提交 · 点此修改';btn.classList.add('done');btn.disabled=false;
+    fb.hidden=false;$('feedbackText').innerHTML='已提交 · 当前已报 <b>'+n+'</b> 人';
+    rv.hidden=false;
+    const locked=isLocked(d);
+    rv.textContent=locked?'已截止 · 自行修改 / 撤销已锁定':'撤销本次请假';
+    rv.disabled=locked;
+  }else{
+    btn.textContent=S.recordId?'保存修改':'提交请假';
+    btn.classList.remove('done');btn.disabled=false;
+    if(S.recordId){
+      fb.hidden=false;$('feedbackText').textContent='修改中，点「保存修改」完成';
+      rv.hidden=false;rv.disabled=false;rv.textContent='撤销本次请假';
+    }else{
+      fb.hidden=n===0;$('feedbackText').innerHTML='当前已报 <b>'+n+'</b> 人';rv.hidden=true;
+    }
+  }
+}
+function doSubmit(){
+  const btn=$('submitBtn');
+  if(S.locked&&S.recordId){S.locked=false;renderSubmitBar();renderNames();return;}
+  if(!S.name){toast('请先点选姓名');return;}
+  if(!S.slotKey){toast('请选择请假时段');return;}
+  if(S.slotKey==='自选时段'){
+    S.customStart=$('ctStart').value||'18:00';
+    S.customEnd=$('ctEnd').value||'19:30';
+    if(toMin(S.customEnd)<=toMin(S.customStart)){toast('结束时间要晚于开始时间');return;}
+  }
+  const date=targetDate();
+  btn.disabled=true;btn.textContent='提交中…';
+  callFn('submit',{action:'submit',date:date,name:S.name,slot:currentSlotValue(),reason:$('reasonInput').value.trim()})
+    .then(function(r){
+      if(!r.ok)throw new Error(r.error||'提交失败');
+      S.simulateNext=false;
+      return loadLeaves(date);
+    })
+    .then(function(){
+      const rec=leavesOf(date).find(l=>l.name===S.name);
+      S.recordId=rec?rec._id:null;S.locked=true;
+      toast('已提交 · 当前已报 '+leavesOf(date).length+' 人');
+    })
+    .catch(function(e){toast(e.message||'提交失败');})
+    .then(function(){
+      btn.disabled=false;renderDateCard();renderNames();renderSlots();renderSubmitBar();
+    });
+}
+function doRevoke(){
+  if(!S.recordId)return;
+  const date=targetDate();
+  if(!confirm('撤销「'+S.name+'」在 '+mdText(date)+' 的请假？'))return;
+  callFn('submit',{action:'cancel',date:date,name:S.name})
+    .then(function(r){if(!r.ok)throw new Error(r.error||'撤销失败');return loadLeaves(date);})
+    .then(function(){
+      S.recordId=null;S.locked=false;S.reason='';$('reasonInput').value='';syncChips();toast('已撤销');
+    })
+    .catch(function(e){toast(e.message||'撤销失败');})
+    .then(function(){renderNames();renderSubmitBar();});
+}
+
+/* ============================================================
+   5. 视图 B：班长后台
+   ============================================================ */
+function renderAdmin(){
+  const d=S.adminDate||effectiveTarget();S.adminDate=d;
+  $('dDate').textContent=mdText(d)+' · '+weekday(d);
+  $('dNote').textContent=d===effectiveTarget()?'当前应报日':'历史 / 未来日期';
+  const rows=leavesOf(d);
+  const st=$('stats');st.innerHTML='';
+  const total=el('div','stat');total.innerHTML='<b>'+rows.length+'</b> 人已报';st.appendChild(total);
+  const bySlot={};rows.forEach(r=>{const k=slotText(r.slot);bySlot[k]=(bySlot[k]||0)+1;});
+  Object.keys(bySlot).forEach(k=>{const s=el('div','stat');s.innerHTML='<b>'+bySlot[k]+'</b> '+k;st.appendChild(s);});
+
+  const box=$('adminList');box.innerHTML='';
+  if(!rows.length){box.appendChild(el('div','empty','这一天还没有请假记录'));return;}
+  const head=el('div','list-head');
+  head.appendChild(el('div',null,'序号'));
+  head.appendChild(el('div',null,'姓名 / 时段 / 原因'));
+  head.appendChild(el('div',null,'操作'));
+  box.appendChild(head);
+
+  rows.forEach((r,i)=>{
+    const row=el('div','arow');row.style.animationDelay=Math.min(i,12)*40+'ms';
+    row.appendChild(el('div','a-no',String(i+1)));
+    const body=el('div');
+    body.appendChild(el('div','a-name',r.name));
+    body.appendChild(el('div','a-slot',slotText(r.slot)));
+    body.appendChild(el('div','a-reason',r.reason||'（未填原因）'));
+    body.appendChild(el('div','a-time','更新 '+(r.updatedAt||'').slice(5,16).replace('T',' ')));
+    row.appendChild(body);
+    const ops=el('div','a-ops');
+    const bEdit=el('button','btn-text','编辑');
+    const bDel=el('button','btn-text danger','删除');
+    bEdit.onclick=function(){editRow(r);};
+    bDel.onclick=function(){
+      if(!confirm('删除 '+r.name+' 在 '+mdText(d)+' 的请假？删除不可撤销'))return;
+      callFn('admin',{password:PWD,action:'delete',id:r._id})
+        .then(function(x){if(!x.ok)throw new Error(x.error||'删除失败');return loadLeaves(d);})
+        .then(function(){toast('已删除');renderAdmin();})
+        .catch(function(e){toast(e.message||'删除失败');});
+    };
+    ops.appendChild(bEdit);ops.appendChild(bDel);row.appendChild(ops);
+    box.appendChild(row);
+  });
+}
+function editRow(r){
+  const host=$('overlayHost');host.innerHTML='';
+  const m=el('div','modal'),box=el('div','modal-box');
+  box.appendChild(el('h3',null,'编辑 · '+r.name));
+  box.appendChild(el('p',null,mdText(r.date)+' '+weekday(r.date)));
+  const inp=el('input');inp.value=slotText(r.slot);inp.setAttribute('aria-label','时段');
+  inp.placeholder='时段，如 18:00-19:30 或 18:00-18:45';
+  const ta=el('textarea');ta.rows=3;ta.value=r.reason||'';ta.placeholder='原因';ta.setAttribute('aria-label','原因');
+  const row=el('div','btn-row');
+  const ok=el('button','btn-line main','保存');
+  const cancel=el('button','btn-line','取消');
+  ok.onclick=function(){
+    callFn('admin',{password:PWD,action:'update',id:r._id,patch:{slot:inp.value.trim()||r.slot,reason:ta.value.trim()}})
+      .then(function(x){if(!x.ok)throw new Error(x.error||'保存失败');return loadLeaves(r.date);})
+      .then(function(){toast('已保存');host.innerHTML='';renderAdmin();})
+      .catch(function(e){toast(e.message||'保存失败');});
+  };
+  cancel.onclick=function(){host.innerHTML='';};
+  box.appendChild(inp);box.appendChild(ta);row.appendChild(ok);row.appendChild(cancel);
+  box.appendChild(row);m.appendChild(box);host.appendChild(m);
+  setTimeout(()=>inp.focus(),60);
+  m.addEventListener('click',e=>{if(e.target===m)host.innerHTML='';});
+}
+function renderSettings(){
+  $('setClass').value=CFG.className;
+  $('setSlots').value=CFG.slots.join('\n');
+  $('setDeadline').value=CFG.deadline;
+  var ch=CFG.channels||CFG_DEFAULT.channels;
+  $('chWecom').checked=!!ch.wecom; $('chDingtalk').checked=!!ch.dingtalk; $('chQq').checked=!!ch.qq;
+  $('setWecomHook').value=CFG.wecomWebhook||'';
+  $('setDingHook').value=CFG.dingtalkWebhook||'';
+  $('setDingSecret').value=''; $('setDingSecret').placeholder=CFG.dingtalkSecretSet?'已配置（留空保持原值）':'钉钉加签密钥 SEC…（没设加签可留空）';
+  $('setQqAppid').value=CFG.qqAppid||'';
+  $('setQqAppsecret').value=''; $('setQqAppsecret').placeholder=CFG.qqAppsecretSet?'已配置（留空保持原值）':'QQ AppSecret（留空保持原值）';
+  $('setQqGroup').value=CFG.qqGroupOpenid||'';
+  $('setPass').value='';
+  fillRosterEdit(getRoster().map(r=>r.name));
+}
+function readRosterEditNames(){
+  return Array.from(document.querySelectorAll('#rosterEdit input')).map(i=>i.value.trim()).filter(Boolean);
+}
+function fillRosterEdit(list){
+  const box=$('rosterEdit');box.innerHTML='';
+  list.forEach(n=>{
+    const item=el('div','re-item');
+    const inp=el('input');inp.value=n;inp.setAttribute('aria-label','姓名');
+    const rm=el('button',null,'移除');rm.setAttribute('aria-label','移除');
+    rm.onclick=function(){item.remove();};
+    item.appendChild(inp);item.appendChild(rm);box.appendChild(item);
+  });
+}
+
+/* ============================================================
+   6. 导出
+   ============================================================ */
+function rr(ctx,x,y,w,h,r){
+  r=Math.min(r,w/2,h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function wrapText(ctx,text,maxW){
+  const lines=[];let line='';
+  String(text==null?'':text).split('').forEach(ch=>{
+    if(ch==='\n'){lines.push(line);line='';return;}
+    const t=line+ch;
+    if(ctx.measureText(t).width>maxW&&line){lines.push(line);line=ch;}
+    else line=t;
+  });
+  lines.push(line);return lines.length?lines:[''];
+}
+function drawReport(date){
+  const rows=leavesOf(date),W=750,PAD=56;
+  const c=document.createElement('canvas'),ctx=c.getContext('2d');
+  c.width=W;c.height=800;
+  const FONT='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  const F={brand:'500 24px '+FONT,title:'600 66px '+FONT,meta:'400 25px '+FONT,
+    head:'500 22px '+FONT,cell:'400 26px '+FONT,cellB:'600 26px '+FONT};
+  const COL={no:PAD,name:PAD+58,slot:PAD+212,reason:PAD+436};
+  const REASON_W=W-PAD-COL.reason;
+  ctx.font=F.cell;
+  const laid=rows.map(r=>({r,reasonLines:wrapText(ctx,r.reason||'—',REASON_W),slotLines:[String(r.slot||'').replace(/^全程\s*/,'')]}));
+  const rowH=it=>68+(Math.max(it.reasonLines.length,it.slotLines.length)-1)*36;
+  const TOP=288,HEAD_H=62;
+  let bodyH=0;laid.forEach(it=>bodyH+=rowH(it));if(!rows.length)bodyH=180;
+  const H=TOP+HEAD_H+bodyH+72;c.height=H;
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#86868b';ctx.font=F.brand;ctx.fillText(CFG.className,PAD,92);
+  ctx.fillStyle='#1d1d1f';ctx.font=F.title;ctx.fillText(mdText(date),PAD,182);
+  ctx.fillStyle='#86868b';ctx.font=F.meta;ctx.fillText(weekday(date)+' · 晚自习请假名单 · 共 '+rows.length+' 人',PAD,232);
+  let y=TOP;
+  ctx.fillStyle='#f5f5f7';rr(ctx,PAD-20,y,W-2*(PAD-20),HEAD_H,14);ctx.fill();
+  ctx.fillStyle='#86868b';ctx.font=F.head;
+  ctx.fillText('序号',COL.no,y+40);ctx.fillText('姓名',COL.name,y+40);
+  ctx.fillText('时段',COL.slot,y+40);ctx.fillText('原因',COL.reason,y+40);
+  y+=HEAD_H;
+  if(!rows.length){ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText('当日暂无请假记录',PAD,y+70);y+=140;}
+  laid.forEach((it,i)=>{
+    const h=rowH(it),cy=y+44;
+    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(String(i+1),COL.no,cy);
+    ctx.fillStyle='#1d1d1f';ctx.font=F.cellB;ctx.fillText(it.r.name,COL.name,cy);
+    ctx.fillStyle='#86868b';ctx.font=F.cell;it.slotLines.forEach((ln,k)=>ctx.fillText(ln,COL.slot,cy+k*36));
+    ctx.fillStyle='#1d1d1f';ctx.font=F.cell;it.reasonLines.forEach((ln,k)=>ctx.fillText(ln,COL.reason,cy+k*36));
+    y+=h;ctx.strokeStyle='#f5f5f7';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(PAD-20,y);ctx.lineTo(W-PAD+20,y);ctx.stroke();
+  });
+  return c;
+}
+/* 未请假名单：全班 roster 减去当日请假人，两列网格 */
+function presentNamesOf(date){
+  const leave={};(LEAVES[date]||[]).forEach(function(r){leave[r.name]=true;});
+  return getRoster().map(function(r){return r.name;}).filter(function(n){return n&&!leave[n];});
+}
+function drawPresentReport(date){
+  const names=presentNamesOf(date),roster=getRoster(),W=750,PAD=56;
+  const c=document.createElement('canvas'),ctx=c.getContext('2d');
+  c.width=W;
+  const FONT='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  const F={brand:'500 24px '+FONT,title:'600 66px '+FONT,meta:'400 25px '+FONT,cell:'400 26px '+FONT,cellB:'600 26px '+FONT};
+  const COLS=2,COL_W=(W-2*PAD)/COLS,CELL_H=60;
+  const rows=Math.ceil(names.length/COLS),bodyH=names.length?rows*CELL_H:180;
+  const H=288+bodyH+72;c.height=H;
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#86868b';ctx.font=F.brand;ctx.fillText(CFG.className,PAD,92);
+  ctx.fillStyle='#1d1d1f';ctx.font=F.title;ctx.fillText(mdText(date),PAD,182);
+  ctx.fillStyle='#86868b';ctx.font=F.meta;ctx.fillText(weekday(date)+' · 未请假名单 · '+names.length+' / '+roster.length+' 人',PAD,232);
+  if(!names.length){ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText('全班均已请假',PAD,288+60);}
+  names.forEach(function(nm,i){
+    const col=i%COLS,row=Math.floor(i/COLS),x=PAD+col*COL_W,y=288+row*CELL_H+40;
+    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(String(i+1),x,y);
+    ctx.fillStyle='#1d1d1f';ctx.font=F.cellB;ctx.fillText(nm,x+52,y);
+  });
+  return c;
+}
+function exportPresentPng(){
+  const d=S.adminDate;
+  const url=drawPresentReport(d).toDataURL('image/png');
+  const host=$('overlayHost');host.innerHTML='';
+  const ov=el('div','overlay');
+  const close=el('button','close','×');close.setAttribute('aria-label','关闭');
+  close.onclick=function(){host.innerHTML='';};
+  const img=new Image();img.src=url;
+  ov.appendChild(close);ov.appendChild(img);
+  ov.appendChild(el('div','save-tip','长按图片 → 保存到相册'));
+  ov.appendChild(el('div','save-sub','已生成 '+CFG.className+' '+mdText(d)+' 未请假名单（'+presentNamesOf(d).length+' 人）'));
+  host.appendChild(ov);
+}
+function exportPng(){
+  const d=S.adminDate;
+  const url=drawReport(d).toDataURL('image/png');
+  const host=$('overlayHost');host.innerHTML='';
+  const ov=el('div','overlay');
+  const close=el('button','close','×');close.setAttribute('aria-label','关闭');
+  close.onclick=function(){host.innerHTML='';};
+  const img=new Image();img.src=url;
+  ov.appendChild(close);ov.appendChild(img);
+  ov.appendChild(el('div','save-tip','长按图片 → 保存到相册'));
+  ov.appendChild(el('div','save-sub','已生成 '+CFG.className+' '+mdText(d)+' 晚自习请假名单'));
+  host.appendChild(ov);
+}
+function exportCsv(){
+  const d=S.adminDate,rows=leavesOf(d);
+  const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const lines=[['序号','姓名','时段','原因','提交时间','更新时间'].map(esc).join(',')];
+  rows.forEach((r,i)=>{
+    lines.push([i+1,r.name,slotText(r.slot),r.reason,
+      (r.createdAt||'').replace('T',' ').slice(0,19),
+      (r.updatedAt||'').replace('T',' ').slice(0,19)].map(esc).join(','));
+  });
+  downloadBlob(new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),CFG.className+'_'+d+'_请假.csv');
+  if(isWeChat())toast('已调用下载；若无反应请用系统浏览器打开');
+}
+function exportJson(){
+  function pack(leaves){
+    const data={exportedAt:nowIso(),config:CFG,roster:getRoster(),leaves:leaves};
+    downloadBlob(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'leavenote_backup_'+ymdStr()+'.json');
+    toast('已导出全量备份');
+  }
+  const cached=[].concat.apply([],Object.keys(LEAVES).map(function(d){return LEAVES[d];}));
+  if(PWD){
+    callFn('admin',{password:PWD,action:'all'})
+      .then(function(r){pack(r.ok?r.rows.map(mapLeave):cached);})
+      .catch(function(){pack(cached);});
+  }else pack(cached);
+}
+
+/* ============================================================
+   7. 视图 C：报告页
+   ============================================================ */
+function renderReportView(date,type){
+  type=type||'leave';S.reportDate=date;S.reportType=type;
+  const isPresent=(type==='present');
+  $('reportImg').src=(isPresent?drawPresentReport(date):drawReport(date)).toDataURL('image/png');
+  $('reportImg').alt=isPresent?'晚自习未请假名单':'晚自习请假名单';
+  $('reportSub').textContent=CFG.className+' '+mdText(date)+' '+weekday(date)+
+    (isPresent?(' · 未请假 '+presentNamesOf(date).length+' 人'):(' · 请假 '+leavesOf(date).length+' 人'))+' · 无署名';
+  $('reportTabLeave').classList.toggle('main',!isPresent);
+  $('reportTabPresent').classList.toggle('main',isPresent);
+  showView('report');
+}
+
+/* ============================================================
+   8. 视图切换 / 口令
+   ============================================================ */
+function showView(v){
+  $('viewForm').hidden=(v!=='form');
+  $('submitBar').hidden=(v!=='form');
+  $('viewAdmin').hidden=(v!=='admin');
+  $('viewReport').hidden=(v!=='report');
+  $('modeTag').hidden=true;
+  window.scrollTo(0,0);
+}
+function enterAdmin(r){
+  PWD=r.pwd;sessionStorage.setItem(LS_P+'pwd',PWD);
+  CFG=cfgFromAdmin(r.config);
+  const d=effectiveTarget();LEAVES[d]=r.rows.map(mapLeave);
+  S.adminDate=d;showView('admin');renderAdmin();
+  $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
+}
+function askAdmin(){
+  const host=$('overlayHost');host.innerHTML='';
+  const m=el('div','modal'),box=el('div','modal-box');
+  box.appendChild(el('h3',null,'班长入口'));
+  box.appendChild(el('p',null,'请输入班长口令进入后台'));
+  const inp=el('input');inp.type='password';inp.placeholder='口令';inp.setAttribute('aria-label','班长口令');
+  const row=el('div','btn-row');
+  const ok=el('button','btn-line main','进入');
+  const cancel=el('button','btn-line','取消');
+  const doLogin=function(){
+    const p=inp.value.trim();if(!p){toast('请输入口令');return;}
+    ok.disabled=true;
+    callFn('admin',{password:p,action:'list',date:effectiveTarget()})
+      .then(function(r){
+        if(!r.ok)throw new Error(r.error||'口令错误');
+        r.pwd=p;enterAdmin(r);host.innerHTML='';
+      })
+      .catch(function(e){toast(e.message||'口令错误');ok.disabled=false;});
+  };
+  ok.onclick=doLogin;
+  inp.onkeydown=function(e){if(e.key==='Enter')doLogin();if(e.key==='Escape')host.innerHTML='';};
+  cancel.onclick=function(){host.innerHTML='';};
+  row.appendChild(ok);row.appendChild(cancel);
+  box.appendChild(inp);box.appendChild(row);m.appendChild(box);host.appendChild(m);
+  setTimeout(function(){inp.focus();},60);
+  m.addEventListener('click',function(e){if(e.target===m)host.innerHTML='';});
+}
+function openAdmin(){
+  if(PWD){
+    callFn('admin',{password:PWD,action:'list',date:effectiveTarget()})
+      .then(function(r){
+        if(!r.ok)throw new Error(r.error||'口令已失效');
+        r.pwd=PWD;enterAdmin(r);
+      })
+      .catch(function(){PWD='';sessionStorage.removeItem(LS_P+'pwd');askAdmin();});
+  }else askAdmin();
+}
+
+/* ============================================================
+   9. 启动
+   ============================================================ */
+function boot(){
+  $('brandClass').textContent=CFG.className;
+  document.title=CFG.className+' · 晚自习请假';
+  $('submitBtn').onclick=doSubmit;
+  $('revokeBtn').onclick=doRevoke;
+  $('reasonInput').addEventListener('input',function(e){S.reason=e.target.value;syncChips();});
+  $('reasonChips').addEventListener('click',function(e){
+    const c=e.target.closest('.chip');if(!c||S.locked)return;
+    S.reason=c.dataset.r;$('reasonInput').value=S.reason;syncChips();
+  });
+  $('ctStart').addEventListener('change',function(e){S.customStart=e.target.value;renderSlots();});
+  $('ctEnd').addEventListener('change',function(e){S.customEnd=e.target.value;renderSlots();});
+  $('adminEntry').onclick=openAdmin;
+  $('adminEntryBottom').onclick=openAdmin;
+  $('dPrev').onclick=function(){S.adminDate=addDays(S.adminDate,-1);loadLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
+  $('dNext').onclick=function(){S.adminDate=addDays(S.adminDate,1);loadLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
+  $('dToday').onclick=function(){
+    S.adminDate=effectiveTarget();S.simulateNext=false;
+    loadLeaves(S.adminDate).then(function(){renderDateCard();renderNames();renderSlots();renderSubmitBar();renderAdmin();});
+  };
+  $('dSimulate').onclick=function(){
+    S.simulateNext=!S.simulateNext;
+    toast(S.simulateNext?'已模拟：17:30 之后（填明日）':'已恢复真实时间');
+    renderDateCard();renderNames();renderSlots();renderSubmitBar();
+    S.adminDate=effectiveTarget();loadLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});
+  };
+  $('dSettings').onclick=function(){
+    const p=$('settingsPanel');p.hidden=!p.hidden;
+    if(!p.hidden){renderSettings();p.scrollIntoView({behavior:'smooth',block:'start'});}
+  };
+  $('dLogout').onclick=function(){sessionStorage.removeItem(LS_P+'pwd');PWD='';showView('form');};
+  $('expPng').onclick=exportPng;$('expPresentPng').onclick=exportPresentPng;
+  $('expCsv').onclick=exportCsv;$('expJson').onclick=exportJson;
+  $('openReport').onclick=function(){window.open(location.pathname+'?date='+S.adminDate,'_blank');};
+  $('reportTabLeave').onclick=function(){if(S.reportDate)renderReportView(S.reportDate,'leave');};
+  $('reportTabPresent').onclick=function(){if(S.reportDate)renderReportView(S.reportDate,'present');};
+  $('reportBack').onclick=function(){history.replaceState(null,'',location.pathname);showView('form');};
+  $('rosterAdd').onclick=function(){
+    const box=$('rosterEdit'),item=el('div','re-item');
+    const inp=el('input');inp.placeholder='姓名';inp.setAttribute('aria-label','姓名');
+    const rm=el('button',null,'移除');rm.setAttribute('aria-label','移除');
+    rm.onclick=function(){item.remove();};
+    item.appendChild(inp);item.appendChild(rm);box.appendChild(item);inp.focus();
+  };
+  $('saveSettings').onclick=function(){
+    const names=readRosterEditNames();
+    const cp={className:$('setClass').value.trim()||CFG.className,
+      slots:$('setSlots').value.split('\n').map(function(s){return s.trim();}).filter(Boolean),
+      deadline:$('setDeadline').value.trim(),
+      channels:{wecom:$('chWecom').checked,dingtalk:$('chDingtalk').checked,qq:$('chQq').checked},
+      wecomWebhook:$('setWecomHook').value.trim(),
+      dingtalkWebhook:$('setDingHook').value.trim(),
+      qqAppid:$('setQqAppid').value.trim(),
+      qqGroupOpenid:$('setQqGroup').value.trim()};
+    var dingSec=$('setDingSecret').value.trim(); if(dingSec)cp.dingtalkSecret=dingSec;
+    var qqSec=$('setQqAppsecret').value.trim(); if(qqSec)cp.qqAppsecret=qqSec;
+    if(cp.channels.dingtalk&&!cp.dingtalkWebhook){toast('已开启钉钉，请填钉钉 Webhook');return;}
+    if(cp.channels.qq&&(!cp.qqAppid||(!qqSec&&!CFG.qqAppsecretSet))){toast('已开启 QQ，请填 AppID 和 AppSecret');return;}
+    if(!/^\d{1,2}:\d{2}$/.test(cp.deadline)){toast('截止时刻格式应为 HH:MM');return;}
+    const np=$('setPass').value.trim();
+    if(np){if(np.length<4){toast('口令至少 4 位');return;}cp.newPassword=np;}
+    callFn('admin',{password:PWD,action:'setConfig',configPatch:cp})
+      .then(function(r){if(!r.ok)throw new Error(r.error||'保存失败');CFG=cfgFromAdmin(r.config);return callFn('admin',{password:PWD,action:'setRoster',names:names});})
+      .then(function(r){if(!r.ok)throw new Error(r.error||'名单保存失败');if(np){PWD=np;sessionStorage.setItem(LS_P+'pwd',PWD);}return loadRoster();})
+      .then(function(){
+        $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
+        toast('设置已保存');$('settingsPanel').hidden=true;
+        renderDateCard();renderNames();renderSlots();renderAdmin();
+      })
+      .catch(function(e){toast(e.message||'保存失败');});
+  };
+
+  renderDateCard();renderNames();renderSlots();renderSubmitBar();
+
+  /* 云端初始化 */
+  Promise.resolve()
+    .then(function(){
+      app=cloudbase.init({env:ENV,region:REGION,accessKey:PUBKEY});
+      auth=app.auth();db=app.rdb();
+      try{var p=auth.signInAnonymously();if(p&&p.catch)return p.catch(function(){});}catch(e){}
+    })
+    .then(loadConfig)
+    .then(loadRoster)
+    .then(function(){return loadLeaves(effectiveTarget());})
+    .then(function(){
+      $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
+      var cb=$('qqCallbackUrl');if(cb&&_CFG.qqCallbackUrl)cb.textContent=_CFG.qqCallbackUrl;
+      renderDateCard();renderNames();renderSlots();renderSubmitBar();
+      const q=new URLSearchParams(location.search),qd=q.get('date'),qt=q.get('type');
+      if(qd&&/^\d{4}-\d{2}-\d{2}$/.test(qd))loadLeaves(qd).then(function(){renderReportView(qd,qt==='present'?'present':'leave');});
+      else showView('form');
+    })
+    .catch(function(e){toast('云端连接失败：'+(e&&e.message||e));showView('form');});
+
+  setInterval(function(){renderDateCard();renderNames();renderSubmitBar();},60000);
+}
+
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);
+else boot();
+
+})();
+</script>
+</body>
+</html>
