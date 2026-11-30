@@ -303,21 +303,21 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
     <div class="custom-time" id="customTime" hidden>
       <input type="time" id="ctStart" value="18:00" aria-label="开始时间">
       <span class="ct-dash">至</span>
-      <input type="time" id="ctEnd" value="19:30" aria-label="结束时间">
+      <input type="time" id="ctEnd" value="19:35" aria-label="结束时间">
     </div>
   </section>
 
   <section class="section">
     <div class="sec-head">
       <h2 class="sec-title">原因</h2>
-      <span class="sec-note">自由填写</span>
+      <span class="sec-note">点选标签后，必须补充具体原因</span>
     </div>
     <div class="chips" id="reasonChips">
       <button class="chip" data-r="生病">生病</button>
       <button class="chip" data-r="有事">有事</button>
       <button class="chip" data-r="其他">其他</button>
     </div>
-    <textarea id="reasonInput" rows="3" placeholder="例：发烧去诊所 / 家里有事" aria-label="请假原因"></textarea>
+    <textarea id="reasonInput" rows="3" placeholder="点上方标签，如「生病：发烧 38.5°C 需去诊所」" aria-label="请假原因"></textarea>
   </section>
 
   <div class="admin-entry">
@@ -447,7 +447,7 @@ function getDeviceId(){
     return v;
   }catch(e){ return ''; }
 }
-const CFG_DEFAULT={className:'示例班级',slots:['18:00-19:30','自选时段'],deadline:'17:30',pushToken:'',channels:{wecom:false,dingtalk:true,qq:false},wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',dingtalkSecretSet:false,qqAppid:'',qqAppsecret:'',qqAppsecretSet:false,qqGroupOpenid:''};
+const CFG_DEFAULT={className:'示例班级',slots:['18:00-19:35','自选时段'],deadline:'17:30',pushToken:'',channels:{wecom:false,dingtalk:true,qq:false},wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',dingtalkSecretSet:false,qqAppid:'',qqAppsecret:'',qqAppsecretSet:false,qqGroupOpenid:''};
 /* 显示层：去掉历史数据里的「全程」前缀，只保留时间段 */
 function slotText(s){return String(s==null?'':s).replace(/^全程\s*/,'');}
 
@@ -535,7 +535,7 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:30',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[]};
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[]};
 function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
 
 function renderDateCard(){
@@ -562,12 +562,12 @@ function renderNames(){
     if(S.name===r.name)b.classList.add('sel');
     b.setAttribute('aria-pressed',S.name===r.name?'true':'false');
     b.onclick=function(){
-      if(S.locked){toast('已提交状态，点下方按钮进入修改');return;}
+      if(S.name===r.name){if(S.locked)toast('已提交状态，点下方按钮进入修改');return;}
       S.name=r.name;
       const rec=leavesOf(d).find(l=>l.name===r.name);
       if(rec)loadRecord(rec);
-      else{S.recordId=null;S.reason='';$('reasonInput').value='';syncChips();}
-      renderNames();renderSlots();
+      else{S.recordId=null;S.locked=false;S.reason='';$('reasonInput').value='';syncChips();}
+      renderNames();renderSlots();renderSubmitBar();
     };
     grid.appendChild(b);
   });
@@ -613,10 +613,12 @@ function loadRecord(rec){
 }
 function syncChips(){
   document.querySelectorAll('#reasonChips .chip').forEach(c=>{
-    c.classList.toggle('sel',c.dataset.r===S.reason.trim());
-    c.setAttribute('aria-pressed',c.dataset.r===S.reason.trim()?'true':'false');
+    const on=S.reason.indexOf(c.dataset.r+'：')===0;
+    c.classList.toggle('sel',on);
+    c.setAttribute('aria-pressed',on?'true':'false');
   });
 }
+function reasonChips(){return [].slice.call(document.querySelectorAll('#reasonChips .chip')).map(function(c){return c.dataset.r;});}
 function renderSubmitBar(){
   const btn=$('submitBtn'),fb=$('feedback'),rv=$('revokeBtn');
   const d=effectiveTarget();
@@ -646,14 +648,23 @@ function doSubmit(){
   if(!S.slotKey){toast('请选择请假时段');return;}
   if(S.slotKey==='自选时段'){
     S.customStart=$('ctStart').value||'18:00';
-    S.customEnd=$('ctEnd').value||'19:30';
+    S.customEnd=$('ctEnd').value||'19:35';
     if(toMin(S.customEnd)<=toMin(S.customStart)){toast('结束时间要晚于开始时间');return;}
+  }
+  const reason=$('reasonInput').value.trim();
+  if(!reason){toast('请填写请假原因');$('reasonInput').focus();return;}
+  const chipHit=reasonChips().find(function(t){return reason===t||reason.indexOf(t+'：')===0||reason.indexOf(t+':')===0;});
+  if(chipHit){
+    const sep=reason.indexOf('：')===chipHit.length?chipHit+'：':chipHit+':';
+    const body=reason.slice(sep.length).trim();
+    if(!body){toast('请在「'+chipHit+'：」后补充具体原因');$('reasonInput').focus();return;}
+    if(body.length<2){toast('原因太简略，请写清楚具体情况');$('reasonInput').focus();return;}
   }
   const date=targetDate();
   const pin=$('pinInput').value.trim();
   if(!/^\d{4}$/.test(pin)){toast('请输入 4 位数字请假码（首次填写即设置）');$('pinInput').focus();return;}
   btn.disabled=true;btn.textContent='提交中…';
-  callFn('submit',{action:'submit',date:date,name:S.name,slot:currentSlotValue(),reason:$('reasonInput').value.trim(),pin:pin,deviceId:getDeviceId()})
+  callFn('submit',{action:'submit',date:date,name:S.name,slot:currentSlotValue(),reason:reason,pin:pin,deviceId:getDeviceId()})
     .then(function(r){
       if(!r.ok){
         if(r.pinRequired){$('pinInput').value='';$('pinInput').focus();}
@@ -1020,7 +1031,10 @@ function boot(){
   $('reasonInput').addEventListener('input',function(e){S.reason=e.target.value;syncChips();});
   $('reasonChips').addEventListener('click',function(e){
     const c=e.target.closest('.chip');if(!c||S.locked)return;
-    S.reason=c.dataset.r;$('reasonInput').value=S.reason;syncChips();
+    const v=c.dataset.r+'：';
+    if(S.reason.indexOf(v)===0){S.reason='';$('reasonInput').value='';}
+    else{S.reason=v;$('reasonInput').value=v;$('reasonInput').focus();try{$('reasonInput').setSelectionRange(v.length,v.length);}catch(_e){}}
+    syncChips();
   });
   $('ctStart').addEventListener('change',function(e){S.customStart=e.target.value;renderSlots();});
   $('ctEnd').addEventListener('change',function(e){S.customEnd=e.target.value;renderSlots();});

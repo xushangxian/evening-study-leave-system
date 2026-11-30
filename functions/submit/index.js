@@ -100,6 +100,18 @@ exports.main = async (event) => {
     if (action !== "submit") return { ok: false, error: "未知操作" };
     if (typeof slot !== "string" || !slot.trim() || slot.length > 100) return { ok: false, error: "请选择或填写请假时段" };
     if (typeof reason !== "string" || reason.length > 500) return { ok: false, error: "原因不能超过 500 字" };
+    // 理由必须具体：仅有标签（或标签后空白）不通过
+    const r = reason.trim();
+    if (!r) return { ok: false, error: "请填写请假原因" };
+    const BARE_REASONS = ["生病", "有事", "其他"];
+    for (const t of BARE_REASONS) {
+      for (const sep of ["：", ":"]) {
+        const pre = t + sep;
+        if (r === t || r === pre || (r.indexOf(pre) === 0 && !r.slice(pre.length).trim())) {
+          return { ok: false, error: "请在「" + t + "：」后补充具体原因" };
+        }
+      }
+    }
 
     // 请假码：首次设置 / 之后校验（身份先于额度）
     const p = await ensurePin(cleanName, pinRaw, true);
