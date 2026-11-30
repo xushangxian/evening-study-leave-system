@@ -34,7 +34,7 @@ function mapRow(row) {
 
 exports.main = async (event) => {
   try {
-    const { password, action, date, id, patch, names, configPatch, name } = event || {};
+    const { password, action, date, id, patch, names, configPatch, name, pin } = event || {};
     const cfgRow = check(await db.from("app_config").select("*").eq("key", "main"))[0];
     if (!cfgRow) return { ok: false, error: "配置未初始化" };
     const config = mapConfig(cfgRow);
@@ -48,10 +48,32 @@ exports.main = async (event) => {
       const deviceCount = {};
       rows.forEach(r => { if (r.device_id) deviceCount[r.device_id] = (deviceCount[r.device_id] || 0) + 1; });
       const dupDevices = Object.keys(deviceCount).filter(d => deviceCount[d] > 1);
-      // 已设请假码的姓名（供后台「重置码」按钮显隐）
-      const pinRows = check(await db.from("student_pins").select("name").order("name")) || [];
-      const pinNames = pinRows.map(r => r.name);
-      return { ok: true, rows: rows.map(mapRow), config, dupDevices, pinNames };
+      // 请假码：姓名 → 明文码（仅班长后台可见，匿名不可读 student_pins）
+      const pinRows = check(await db.from("student_pins").select("name,pin_plain").order("name")) || [];
+      const pins = {};
+      pinRows.forEach(r => { if (r.pin_plain) pins[r.name] = r.pin_plain; });
+      // 名单 + 学号（学号仅服务端可读，匿名走 roster_public 视图拿不到）
+      const students = check(await db.from("roster").select("name,student_id").order("sort_order")) || [];
+      return { ok: true, rows: rows.map(mapRow), config, dupDevices, pinNames: pinRows.map(r => r.name), pins, students };
+    }
+    if (action === "setPin") {
+      if (typeof name !== "string" || !name.trim()) return { ok: false, error: "缺少姓名" };
+      if (typeof pin !== "string" || !/^\d{4}$/.test(pin)) return { ok: false, error: "请假码必须是 4 位数字" };
+      const cleanName = name.trim();
+      const salt = crypto.randomBytes(4).toString("hex");
+      const now = new Date().toISOString();
+      const existing = check(await db.from("student_pins").select("name").eq("name", cleanName));
+      if (existing.length) {
+        check(await db.from("student_pins").update({
+          pin_salt: salt, pin_hash: hashPass(salt, pin), pin_plain: pin, updated_at: now
+        }).eq("name", cleanName));
+      } else {
+        check(await db.from("student_pins").insert({
+          name: cleanName, pin_salt: salt, pin_hash: hashPass(salt, pin), pin_plain: pin,
+          created_at: now, updated_at: now
+        }));
+      }
+      return { ok: true, name: cleanName };
     }
     if (action === "resetPin") {
       if (typeof name !== "string" || !name.trim()) return { ok: false, error: "缺少姓名" };
@@ -109,8 +131,12 @@ exports.main = async (event) => {
     if (action === "setRoster") {
       if (!Array.isArray(names) || !names.length || names.length > 100) return { ok: false, error: "名单需为 1-100 个姓名" };
       const clean = names.map((n) => String(n).trim()).filter(Boolean);
+      // 重建名单前保留原学号（按姓名映射）
+      const oldRows = check(await db.from("roster").select("name,student_id")) || [];
+      const sidByName = {};
+      oldRows.forEach(r => { sidByName[String(r.name).trim()] = r.student_id || ""; });
       check(await db.from("roster").delete().gte("id", 0));
-      const rows = clean.map((n, i) => ({ name: n, sort_order: i + 1 }));
+      const rows = clean.map((n, i) => ({ name: n, sort_order: i + 1, student_id: sidByName[n] || "" }));
       check(await db.from("roster").insert(rows));
       return { ok: true, count: clean.length };
     }

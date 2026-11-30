@@ -6,11 +6,12 @@
 
 -- ---------- 1. 数据表 ----------
 
--- 班级名单
+-- 班级名单（含学号；学号仅服务端可读，前端走 roster_public 视图）
 CREATE TABLE IF NOT EXISTS roster (
   id         BIGSERIAL PRIMARY KEY,
   name       TEXT NOT NULL,
-  sort_order INTEGER NOT NULL
+  sort_order INTEGER NOT NULL,
+  student_id TEXT NOT NULL DEFAULT ''
 );
 
 -- 请假记录
@@ -28,10 +29,12 @@ CREATE TABLE IF NOT EXISTS leaves (
 CREATE INDEX IF NOT EXISTS idx_leaves_date_device ON leaves (leave_date, device_id);
 
 -- 请假码（服务端专属，匿名不可读；不能放 roster 否则会被离线爆破）
+-- pin_plain 为明文码，仅供班长后台查看/设置（匿名不可读）
 CREATE TABLE IF NOT EXISTS student_pins (
   name       TEXT PRIMARY KEY,
   pin_salt   TEXT NOT NULL,
   pin_hash   TEXT NOT NULL,
+  pin_plain  TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -54,31 +57,35 @@ CREATE TABLE IF NOT EXISTS app_config (
   qq_group_openid  TEXT DEFAULT ''
 );
 
--- ---------- 2. 公开配置视图 ----------
--- 前端匿名只能读这个视图，物理密钥字段（口令哈希、Webhook、Secret）不暴露。
-CREATE OR REPLACE VIEW config_public AS
-  SELECT key, class_name, slots, deadline
-  FROM app_config;
-
--- ---------- 3. 行级安全策略（RLS）----------
--- 说明：CloudBase 匿名登录用户需要能读名单与当日请假记录以及公开配置。
--- 写操作统一走云函数（服务端权限），不对匿名开放。
+-- ---------- 3. 行级安全（RLS） ----------
+-- roster / leaves：匿名只读；app_config：匿名不可读基表，通过 config_public 视图只暴露必要字段。
+-- roster 基表不对 anon 开放（学号保密）；前端读 roster_public 视图（仅 id/name/sort_order）。
 ALTER TABLE roster      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE leaves      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_config  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE student_pins ENABLE ROW LEVEL SECURITY;
--- student_pins 不建任何 anon policy，且显式收回 anon 权限（仅云函数管理员可读写）
-REVOKE ALL ON student_pins FROM anon;
-
-DROP POLICY IF EXISTS anon_read_roster ON roster;
-CREATE POLICY anon_read_roster ON roster FOR SELECT TO anon USING (true);
 
 DROP POLICY IF EXISTS anon_read_leaves ON leaves;
 CREATE POLICY anon_read_leaves ON leaves FOR SELECT TO anon USING (true);
 
--- 注意：前端读的是 config_public 视图，需对该视图授予 SELECT；
--- app_config 基表不对 anon 开放。
+-- student_pins 不建任何 anon policy，且显式收回 anon 权限（仅云函数管理员可读写）
+REVOKE ALL ON student_pins FROM anon;
+
+-- roster 基表：收回匿名权限（含学号，不能暴露——请假码为学号后四位）
+REVOKE ALL ON roster FROM anon;
+DROP POLICY IF EXISTS anon_read_roster ON roster;
+
+-- ---------- 3.1 匿名可读视图 ----------
+-- config_public：配置白名单；roster_public：名单白名单（无学号）
+CREATE OR REPLACE VIEW config_public AS
+  SELECT key, class_name, slots, deadline
+  FROM app_config;
+
+CREATE OR REPLACE VIEW roster_public AS
+  SELECT id, name, sort_order
+  FROM roster;
 GRANT SELECT ON config_public TO anon;
+GRANT SELECT ON roster_public TO anon;
 
 -- ---------- 4. 示例初始数据 ----------
 -- 默认口令：admin888

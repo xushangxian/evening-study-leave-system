@@ -109,9 +109,13 @@ async function main() {
     const names = readNames(file);
     if (!names.length) throw new Error('文件为空或没有有效姓名');
     if (cmd === 'replace') {
+      // 重建前保留原学号（按姓名映射，学号仅服务端可读）
+      const oldRows = check(await db.from('roster').select('name,student_id'), '读取原名单') || [];
+      const sidByName = {};
+      oldRows.forEach(r => { sidByName[String(r.name).trim()] = r.student_id || ''; });
       check(await db.from('roster').delete().gte('id', 0), '清空名单');
-      check(await db.from('roster').insert(names.map((n, i) => ({ name: n, sort_order: i + 1 }))), '写入名单');
-      console.log('已整体替换为 ' + names.length + ' 人。');
+      check(await db.from('roster').insert(names.map((n, i) => ({ name: n, sort_order: i + 1, student_id: sidByName[n] || '' }))), '写入名单');
+      console.log('已整体替换为 ' + names.length + ' 人（原学号已按姓名保留）。');
     } else {
       const cur = check(await db.from('roster').select('sort_order').order('sort_order'), '读取名单');
       let order = cur.length ? Math.max.apply(null, cur.map(r => r.sort_order)) : 0;

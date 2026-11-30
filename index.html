@@ -370,6 +370,12 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
     <p class="panel-note">微信内文件下载不可靠：PNG 生成后长按图片 → 保存到相册；CSV 建议用系统浏览器打开本页下载。</p>
   </div>
 
+  <div class="panel section">
+    <h3>请假码管理</h3>
+    <div class="list-card" id="adminPins"></div>
+    <p class="panel-note">请假码为 4 位数字；已按学号后四位初始化。可在此查看、重设（覆盖）或清除；清除后该同学下次提交时自行设置。</p>
+  </div>
+
   <div class="panel" id="settingsPanel" hidden>
     <h3>设置</h3>
     <div class="field"><label for="setClass">班级名</label><input id="setClass"></div>
@@ -498,7 +504,7 @@ function loadConfig(){
   });
 }
 function loadRoster(){
-  return db.from('roster').select('*').order('sort_order').then(function(r){
+  return db.from('roster_public').select('*').order('sort_order').then(function(r){
     chk(r);ROSTER=r.data.map(function(x){return {name:x.name,order:x.sort_order};});
   });
 }
@@ -535,7 +541,7 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[]};
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[],pins:{},students:[]};
 function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
 
 function renderDateCard(){
@@ -761,6 +767,43 @@ function renderAdmin(){
     box.appendChild(row);
   });
 }
+/* 请假码管理面板：查看 / 重设 / 清除 */
+function renderPins(){
+  const box=$('adminPins');if(!box)return;box.innerHTML='';
+  const students=S.students||[];
+  if(!students.length){box.appendChild(el('div','empty','名单为空，请先在设置页保存名单'));return;}
+  students.forEach(function(st,i){
+    const row=el('div','arow');row.style.animationDelay=Math.min(i,12)*40+'ms';
+    row.appendChild(el('div','a-no',String(i+1)));
+    const body=el('div');
+    body.appendChild(el('div','a-name',st.name+(st.studentId?' · '+st.studentId:'')));
+    const cur=S.pins[st.name];
+    body.appendChild(el('div','a-slot',cur?('请假码 '+cur):'未设置'));
+    row.appendChild(body);
+    const ops=el('div','a-ops');
+    const bSet=el('button','btn-text',cur?'改码':'设置');
+    bSet.onclick=function(){
+      const np=prompt('为「'+st.name+'」设置 4 位数字请假码（将覆盖原码）：');
+      if(np===null)return;
+      if(!/^\d{4}$/.test(np.trim())){toast('请假码必须是 4 位数字');return;}
+      callFn('admin',{password:PWD,action:'setPin',name:st.name,pin:np.trim()})
+        .then(function(x){if(!x.ok)throw new Error(x.error||'设置失败');
+          S.pins[st.name]=np.trim();toast('已设置「'+st.name+'」的请假码');renderPins();})
+        .catch(function(e){toast(e.message||'设置失败');});
+    };
+    const bClr=el('button','btn-text danger','清除');
+    bClr.onclick=function(){
+      if(!confirm('清除「'+st.name+'」的请假码？其下次提交需重新设置。'))return;
+      callFn('admin',{password:PWD,action:'resetPin',name:st.name})
+        .then(function(x){if(!x.ok)throw new Error(x.error||'清除失败');
+          delete S.pins[st.name];S.pinNames=S.pinNames.filter(function(n){return n!==st.name;});
+          toast('已清除');renderPins();renderAdmin();})
+        .catch(function(e){toast(e.message||'清除失败');});
+    };
+    ops.appendChild(bSet);ops.appendChild(bClr);row.appendChild(ops);
+    box.appendChild(row);
+  });
+}
 function editRow(r){
   const host=$('overlayHost');host.innerHTML='';
   const m=el('div','modal'),box=el('div','modal-box');
@@ -832,6 +875,13 @@ function wrapText(ctx,text,maxW){
   });
   lines.push(line);return lines.length?lines:[''];
 }
+/* 单行截断：超出宽度补省略号（导出图每人一行，不换行） */
+function fitText(ctx,text,maxW){
+  let t=String(text==null?'':text).replace(/\s+/g,' ');
+  if(ctx.measureText(t).width<=maxW)return t;
+  while(t.length>1&&ctx.measureText(t+'…').width>maxW)t=t.slice(0,-1);
+  return t+'…';
+}
 function drawReport(date){
   const rows=leavesOf(date),W=750,PAD=56;
   const c=document.createElement('canvas'),ctx=c.getContext('2d');
@@ -842,10 +892,10 @@ function drawReport(date){
   const COL={no:PAD,name:PAD+58,slot:PAD+212,reason:PAD+436};
   const REASON_W=W-PAD-COL.reason;
   ctx.font=F.cell;
-  const laid=rows.map(r=>({r,reasonLines:wrapText(ctx,r.reason||'—',REASON_W),slotLines:[String(r.slot||'').replace(/^全程\s*/,'')]}));
-  const rowH=it=>68+(Math.max(it.reasonLines.length,it.slotLines.length)-1)*36;
+  const laid=rows.map(r=>({r,slot:fitText(ctx,String(r.slot||'').replace(/^全程\s*/,''),COL.reason-COL.slot-24),reason:fitText(ctx,r.reason||'—',REASON_W)}));
+  const ROW_H=68;
   const TOP=288,HEAD_H=62;
-  let bodyH=0;laid.forEach(it=>bodyH+=rowH(it));if(!rows.length)bodyH=180;
+  let bodyH=laid.length*ROW_H;if(!rows.length)bodyH=180;
   const H=TOP+HEAD_H+bodyH+72;c.height=H;
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
   ctx.fillStyle='#86868b';ctx.font=F.brand;ctx.fillText(CFG.className,PAD,92);
@@ -859,12 +909,12 @@ function drawReport(date){
   y+=HEAD_H;
   if(!rows.length){ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText('当日暂无请假记录',PAD,y+70);y+=140;}
   laid.forEach((it,i)=>{
-    const h=rowH(it),cy=y+44;
+    const cy=y+44;
     ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(String(i+1),COL.no,cy);
     ctx.fillStyle='#1d1d1f';ctx.font=F.cellB;ctx.fillText(it.r.name,COL.name,cy);
-    ctx.fillStyle='#86868b';ctx.font=F.cell;it.slotLines.forEach((ln,k)=>ctx.fillText(ln,COL.slot,cy+k*36));
-    ctx.fillStyle='#1d1d1f';ctx.font=F.cell;it.reasonLines.forEach((ln,k)=>ctx.fillText(ln,COL.reason,cy+k*36));
-    y+=h;ctx.strokeStyle='#f5f5f7';ctx.lineWidth=2;
+    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(it.slot,COL.slot,cy);
+    ctx.fillStyle='#1d1d1f';ctx.font=F.cell;ctx.fillText(it.reason,COL.reason,cy);
+    y+=ROW_H;ctx.strokeStyle='#f5f5f7';ctx.lineWidth=2;
     ctx.beginPath();ctx.moveTo(PAD-20,y);ctx.lineTo(W-PAD+20,y);ctx.stroke();
   });
   return c;
@@ -978,8 +1028,10 @@ function enterAdmin(r){
   PWD=r.pwd;sessionStorage.setItem(LS_P+'pwd',PWD);
   CFG=cfgFromAdmin(r.config);
   S.pinNames=Array.isArray(r.pinNames)?r.pinNames:[];
+  S.pins=(r.pins&&typeof r.pins==='object')?r.pins:{};
+  S.students=(Array.isArray(r.students)?r.students:[]).map(function(x){return {name:x.name,studentId:x.student_id||''};});
   const d=effectiveTarget();LEAVES[d]=r.rows.map(mapLeave);
-  S.adminDate=d;showView('admin');renderAdmin();
+  S.adminDate=d;showView('admin');renderAdmin();renderPins();
   $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
 }
 function askAdmin(){

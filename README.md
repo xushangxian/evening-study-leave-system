@@ -157,6 +157,8 @@ present-2026-11-29-9c728102.png
 | `db/schema.sql` | 建表、公开视图、行级安全策略（RLS）、初始配置。新环境必须先执行。 |
 | `db/seed.sql` | 写入虚拟示例名单（30 名「示例同学」），供演示/开源使用。 |
 | `db/migration_001_device_pin.sql` | 已有环境升级用：加 `device_id` 列、建 `student_pins` 表。幂等可重复执行。新环境执行 `schema.sql` 后无需再执行。 |
+| `db/migration_002_student_pin.sql` | 已有环境升级用：`roster` 加 `student_id`、`student_pins` 加 `pin_plain`，建 `roster_public` 视图并收回 roster 匿名权限。幂等可重复执行。新环境执行 `schema.sql` 后无需再执行。 |
+| `tools/setStudentPins.js` | 一次性脚本模板：导入学号 + 按学号后四位批量初始化请假码。按自己班级修改清单后运行。 |
 
 ### 数据表
 
@@ -167,6 +169,7 @@ present-2026-11-29-9c728102.png
 | `id` | BIGSERIAL PK | 自增主键 |
 | `name` | TEXT NOT NULL | 学生姓名 |
 | `sort_order` | INTEGER NOT NULL | 显示顺序（姓名按钮按此排序） |
+| `student_id` | TEXT | 学号（仅服务端可读；初始请假码取其后四位） |
 
 **2. `leaves` — 请假记录**
 
@@ -191,9 +194,11 @@ present-2026-11-29-9c728102.png
 | `name` | TEXT PK | 学生姓名（对应 `roster.name`） |
 | `pin_salt` | TEXT NOT NULL | 请假码盐 |
 | `pin_hash` | TEXT NOT NULL | 哈希 `sha256(pin_salt + 4位数字)` |
+| `pin_plain` | TEXT | 明文码，仅供班长后台「请假码管理」查看/设置（匿名不可读） |
 | `created_at` / `updated_at` | TIMESTAMPTZ | 创建 / 更新时间 |
 
-- 开启 RLS 且**不建任何 anon 策略、显式 `REVOKE ALL FROM anon`**：匿名用户读不到请假码哈希，只有云函数（服务端权限）可读写。绝不把哈希放进匿名可读的 `roster`。
+- 开启 RLS 且**不建任何 anon 策略、显式 `REVOKE ALL FROM anon`**：匿名用户读不到请假码哈希与明文，只有云函数（服务端权限）可读写。
+- 初始码可按学号后四位批量初始化（见 `tools/setStudentPins.js`）；班长后台可查看、重设、清除。
 
 **4. `app_config` — 全局配置（单行，`key='main'`）**
 
@@ -213,7 +218,8 @@ present-2026-11-29-9c728102.png
 ### 公开视图与安全
 
 - **`config_public` 视图**：只暴露 `key / class_name / slots / deadline`，前端匿名只读此视图；口令哈希、Webhook、Secret 等物理密钥字段不在视图内，杜绝泄露。
-- **行级安全（RLS）**：四张表均开启 RLS；匿名角色（`anon`）仅被授予 `roster`、`leaves` 的 SELECT 与 `config_public` 的 SELECT；`app_config` 与 `student_pins` 不对匿名开放任何权限；所有写操作统一走云函数（服务端权限），不对前端开放。
+- **`roster_public` 视图**：只暴露 `id / name / sort_order`。`roster` 基表含 `student_id`（学号），**不对匿名开放**——因为请假码初始值是学号后四位，学号若匿名可读等于请假码泄露。前端读名单一律走此视图。
+- **行级安全（RLS）**：四张表均开启 RLS；匿名角色（`anon`）仅被授予 `leaves` 的 SELECT 与 `config_public`、`roster_public` 两个视图的 SELECT；`app_config`、`student_pins`、`roster` 基表不对匿名开放任何权限；所有写操作统一走云函数（服务端权限），不对前端开放。
 - **未请假名单算法**：不存表，实时计算 —— `roster` 全员姓名减去当日 `leaves` 姓名，按 `sort_order` 排序。
 
 ### 关系示意
@@ -223,7 +229,8 @@ roster (1) ──< leaves (N)         通过 name 关联（逻辑关联，无外
 roster (1) ──< student_pins (1)   按姓名存请假码（服务端专属，匿名不可读）
 app_config (1)                    单行全局配置，被所有云函数读取
         │
-        └──> config_public 视图 ──> 前端匿名只读
+        ├──> config_public 视图 ──┐
+        └──> roster_public 视图 ──┴──> 前端匿名只读（均不含敏感列）
 ```
 
 ---
@@ -303,9 +310,11 @@ remote_port = 8080
 ### 自助请假码（防冒名）
 
 - **首次提交时自己设一个 4 位数字码**，随提交保存到服务端（只存 `sha256(盐 + 码)` 哈希，见 `student_pins` 表）。之后每次**提交或撤销**都要输入这个码。
+- 也可以由班长**批量初始化**：把学号写入名单（`roster.student_id`），运行 `tools/setStudentPins.js` 即可为每人设置「学号后四位」为初始码。
 - 码只与姓名绑定，与设备无关——换手机、换浏览器只要码对就能提交/修改。
-- 忘记码：班长后台对该同学点「重置码」，其下次提交时重新设置。
+- 忘记码：班长后台「请假码管理」可查看当前码、重设新码或清除（清除后其下次提交时重新设置）。
 - 服务端对同一姓名连续输错 5 次做了 10 分钟限速，防在线穷举。
+- ⚠️ 安全提示：若用「学号后四位」作初始码，学号必须保持服务端专属（本项目的 `roster` 基表已对匿名收回权限，前端只读 `roster_public` 视图，拿不到学号）。若你自行改造，切勿把学号暴露到匿名可读的接口。
 
 ### 班长后台排查
 

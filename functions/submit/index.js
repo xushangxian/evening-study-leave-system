@@ -47,7 +47,7 @@ async function ensurePin(name, pinRaw, allowFirst) {
     if (!/^\d{4}$/.test(pinRaw)) return { ok: false, error: "请设置 4 位数字请假码（首次提交时自行设置并牢记）" };
     const salt = crypto.randomBytes(4).toString("hex");
     const now = new Date().toISOString();
-    const row = { name, pin_salt: salt, pin_hash: hashPass(salt, pinRaw), created_at: now, updated_at: now };
+    const row = { name, pin_salt: salt, pin_hash: hashPass(salt, pinRaw), pin_plain: pinRaw, created_at: now, updated_at: now };
     try {
       check(await db.from("student_pins").insert(row));
     } catch (e) {
