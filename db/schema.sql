@@ -22,7 +22,18 @@ CREATE TABLE IF NOT EXISTS leaves (
   reason     TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  device_id  TEXT NOT NULL DEFAULT '',
   UNIQUE (leave_date, name)
+);
+CREATE INDEX IF NOT EXISTS idx_leaves_date_device ON leaves (leave_date, device_id);
+
+-- 请假码（服务端专属，匿名不可读；不能放 roster 否则会被离线爆破）
+CREATE TABLE IF NOT EXISTS student_pins (
+  name       TEXT PRIMARY KEY,
+  pin_salt   TEXT NOT NULL,
+  pin_hash   TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- 全局配置（密钥字段只存服务端，不进公开视图）
@@ -55,6 +66,9 @@ CREATE OR REPLACE VIEW config_public AS
 ALTER TABLE roster      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE leaves      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_config  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_pins ENABLE ROW LEVEL SECURITY;
+-- student_pins 不建任何 anon policy，且显式收回 anon 权限（仅云函数管理员可读写）
+REVOKE ALL ON student_pins FROM anon;
 
 DROP POLICY IF EXISTS anon_read_roster ON roster;
 CREATE POLICY anon_read_roster ON roster FOR SELECT TO anon USING (true);

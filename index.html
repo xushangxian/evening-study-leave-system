@@ -176,6 +176,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
 .a-slot{margin-top:5px;font-size:var(--text-body);color:var(--color-light-grey)}
 .a-reason{margin-top:var(--sp-8);font-size:var(--text-body);color:var(--color-ink);word-break:break-all}
 .a-time{margin-top:var(--sp-8);font-size:var(--text-label);color:var(--color-light-grey)}
+.a-time.danger{color:var(--color-ink);font-weight:var(--w-medium)}
 .a-ops{display:flex;gap:var(--sp-16);justify-content:flex-end}
 .a-ops .btn-text{min-height:48px;min-width:60px;padding:0 14px;border:1px solid var(--color-border-grey);
   border-radius:var(--r);background:var(--surface-panel);display:inline-flex;align-items:center;justify-content:center;
@@ -280,6 +281,17 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
       <span class="sec-note">点选自己的名字</span>
     </div>
     <div class="name-grid" id="nameGrid"></div>
+  </section>
+
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title">请假码</h2>
+      <span class="sec-note">首次填写即设置 · 牢记</span>
+    </div>
+    <div class="field">
+      <input id="pinInput" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 位数字 · 首次提交时自行设置并牢记" aria-label="请假码">
+    </div>
+    <p class="sec-note" style="margin:8px 0 0;line-height:1.6">首次提交时填 4 位数字即完成设置；之后每次提交或撤销都需输入此码。忘记请联系班长重置。</p>
   </section>
 
   <section class="section">
@@ -419,6 +431,22 @@ const ENV=_CFG.envId||'YOUR_ENV_ID';
 const REGION=_CFG.region||'ap-shanghai';
 const PUBKEY=_CFG.publishableKey||'YOUR_PUBLISHABLE_KEY';
 const LS_P='ylxq_';
+
+/* 设备标识：首次打开自动生成并存入 localStorage，全程无感。
+   禁用存储时返回空串，服务端按"降级"放行（仅记录为空）。 */
+function getDeviceId(){
+  try{
+    const k=LS_P+'did';
+    let v=localStorage.getItem(k);
+    if(v) return v;
+    if(window.crypto&&crypto.randomUUID) v=crypto.randomUUID();
+    else v='xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){
+      const r=Math.random()*16|0;return (c==='x'?r:(r&0x3|0x8)).toString(16);
+    });
+    localStorage.setItem(k,v);
+    return v;
+  }catch(e){ return ''; }
+}
 const CFG_DEFAULT={className:'示例班级',slots:['18:00-19:30','自选时段'],deadline:'17:30',pushToken:'',channels:{wecom:false,dingtalk:true,qq:false},wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',dingtalkSecretSet:false,qqAppid:'',qqAppsecret:'',qqAppsecretSet:false,qqGroupOpenid:''};
 /* 显示层：去掉历史数据里的「全程」前缀，只保留时间段 */
 function slotText(s){return String(s==null?'':s).replace(/^全程\s*/,'');}
@@ -459,7 +487,7 @@ let PWD=sessionStorage.getItem(LS_P+'pwd')||'';
 
 function mapCfg(r){return {className:r.class_name,slots:r.slots,deadline:r.deadline,pushToken:r.push_token||'',channels:r.channels||CFG_DEFAULT.channels,wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',qqAppid:'',qqAppsecret:'',qqGroupOpenid:''};}
 function cfgFromAdmin(c){return {className:c.className,slots:c.slots,deadline:c.deadline,pushToken:c.pushToken||'',channels:c.channels||CFG_DEFAULT.channels,wecomWebhook:c.wecomWebhook||'',dingtalkWebhook:c.dingtalkWebhook||'',dingtalkSecret:'',dingtalkSecretSet:!!c.dingtalkSecretSet,qqAppid:c.qqAppid||'',qqAppsecret:'',qqAppsecretSet:!!c.qqAppsecretSet,qqGroupOpenid:c.qqGroupOpenid||''};}
-function mapLeave(r){return {_id:(r.id!=null?r.id:r._id),date:(r.leave_date||r.date),name:r.name,slot:r.slot,reason:r.reason,createdAt:(r.created_at||r.createdAt),updatedAt:(r.updated_at||r.updatedAt)};}
+function mapLeave(r){return {_id:(r.id!=null?r.id:r._id),date:(r.leave_date||r.date),name:r.name,slot:r.slot,reason:r.reason,createdAt:(r.created_at||r.createdAt),updatedAt:(r.updated_at||r.updatedAt),deviceId:(r.device_id!=null?r.device_id:'')};}
 function chk(r){if(r&&r.error)throw new Error(r.error.message||String(r.error));return r;}
 function callFn(name,data){return app.callFunction({name:name,data:data}).then(function(r){return r.result||r.data||r;});}
 
@@ -507,7 +535,7 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:30',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false};
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:30',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[]};
 function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
 
 function renderDateCard(){
@@ -622,10 +650,15 @@ function doSubmit(){
     if(toMin(S.customEnd)<=toMin(S.customStart)){toast('结束时间要晚于开始时间');return;}
   }
   const date=targetDate();
+  const pin=$('pinInput').value.trim();
+  if(!/^\d{4}$/.test(pin)){toast('请输入 4 位数字请假码（首次填写即设置）');$('pinInput').focus();return;}
   btn.disabled=true;btn.textContent='提交中…';
-  callFn('submit',{action:'submit',date:date,name:S.name,slot:currentSlotValue(),reason:$('reasonInput').value.trim()})
+  callFn('submit',{action:'submit',date:date,name:S.name,slot:currentSlotValue(),reason:$('reasonInput').value.trim(),pin:pin,deviceId:getDeviceId()})
     .then(function(r){
-      if(!r.ok)throw new Error(r.error||'提交失败');
+      if(!r.ok){
+        if(r.pinRequired){$('pinInput').value='';$('pinInput').focus();}
+        throw new Error(r.error||'提交失败');
+      }
       S.simulateNext=false;
       return loadLeaves(date);
     })
@@ -643,7 +676,9 @@ function doRevoke(){
   if(!S.recordId)return;
   const date=targetDate();
   if(!confirm('撤销「'+S.name+'」在 '+mdText(date)+' 的请假？'))return;
-  callFn('submit',{action:'cancel',date:date,name:S.name})
+  const pin=$('pinInput').value.trim();
+  if(!/^\d{4}$/.test(pin)){toast('请输入 4 位数字请假码后撤销');$('pinInput').focus();return;}
+  callFn('submit',{action:'cancel',date:date,name:S.name,pin:pin,deviceId:getDeviceId()})
     .then(function(r){if(!r.ok)throw new Error(r.error||'撤销失败');return loadLeaves(date);})
     .then(function(){
       S.recordId=null;S.locked=false;S.reason='';$('reasonInput').value='';syncChips();toast('已撤销');
@@ -667,6 +702,8 @@ function renderAdmin(){
 
   const box=$('adminList');box.innerHTML='';
   if(!rows.length){box.appendChild(el('div','empty','这一天还没有请假记录'));return;}
+  // 同一设备当日替多人提交 → 标红异常
+  const devCount={};rows.forEach(r=>{if(r.deviceId)devCount[r.deviceId]=(devCount[r.deviceId]||0)+1;});
   const head=el('div','list-head');
   head.appendChild(el('div',null,'序号'));
   head.appendChild(el('div',null,'姓名 / 时段 / 原因'));
@@ -681,10 +718,26 @@ function renderAdmin(){
     body.appendChild(el('div','a-slot',slotText(r.slot)));
     body.appendChild(el('div','a-reason',r.reason||'（未填原因）'));
     body.appendChild(el('div','a-time','更新 '+(r.updatedAt||'').slice(5,16).replace('T',' ')));
+    if(r.deviceId){
+      const dup=devCount[r.deviceId]>1;
+      const dt=el('div','a-time'+(dup?' danger':''),'设备 '+(r.deviceId||'').slice(0,8)+(dup?' · 同设备多条':''));
+      body.appendChild(dt);
+    }
     row.appendChild(body);
     const ops=el('div','a-ops');
     const bEdit=el('button','btn-text','编辑');
     const bDel=el('button','btn-text danger','删除');
+    if(S.pinNames.indexOf(r.name)>=0){
+      const bPin=el('button','btn-text','重置码');
+      bPin.onclick=function(){
+        if(!confirm('重置「'+r.name+'」的请假码？其下次提交需重新设置 4 位码。'))return;
+        callFn('admin',{password:PWD,action:'resetPin',name:r.name})
+          .then(function(x){if(!x.ok)throw new Error(x.error||'重置失败');
+            S.pinNames=S.pinNames.filter(function(n){return n!==r.name;});toast('已重置 · 该同学下次提交时重新设码');renderAdmin();})
+          .catch(function(e){toast(e.message||'重置失败');});
+      };
+      ops.appendChild(bPin);
+    }
     bEdit.onclick=function(){editRow(r);};
     bDel.onclick=function(){
       if(!confirm('删除 '+r.name+' 在 '+mdText(d)+' 的请假？删除不可撤销'))return;
@@ -860,11 +913,12 @@ function exportPng(){
 function exportCsv(){
   const d=S.adminDate,rows=leavesOf(d);
   const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-  const lines=[['序号','姓名','时段','原因','提交时间','更新时间'].map(esc).join(',')];
+  const lines=[['序号','姓名','时段','原因','提交时间','更新时间','设备标识'].map(esc).join(',')];
   rows.forEach((r,i)=>{
     lines.push([i+1,r.name,slotText(r.slot),r.reason,
       (r.createdAt||'').replace('T',' ').slice(0,19),
-      (r.updatedAt||'').replace('T',' ').slice(0,19)].map(esc).join(','));
+      (r.updatedAt||'').replace('T',' ').slice(0,19),
+      (r.deviceId||'').slice(0,8)].map(esc).join(','));
   });
   downloadBlob(new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),CFG.className+'_'+d+'_请假.csv');
   if(isWeChat())toast('已调用下载；若无反应请用系统浏览器打开');
@@ -912,6 +966,7 @@ function showView(v){
 function enterAdmin(r){
   PWD=r.pwd;sessionStorage.setItem(LS_P+'pwd',PWD);
   CFG=cfgFromAdmin(r.config);
+  S.pinNames=Array.isArray(r.pinNames)?r.pinNames:[];
   const d=effectiveTarget();LEAVES[d]=r.rows.map(mapLeave);
   S.adminDate=d;showView('admin');renderAdmin();
   $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';

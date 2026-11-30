@@ -29,12 +29,12 @@ function mapConfig(row) {
   };
 }
 function mapRow(row) {
-  return { _id: row.id, date: row.leave_date, name: row.name, slot: row.slot, reason: row.reason, createdAt: row.created_at, updatedAt: row.updated_at };
+  return { _id: row.id, date: row.leave_date, name: row.name, slot: row.slot, reason: row.reason, createdAt: row.created_at, updatedAt: row.updated_at, deviceId: row.device_id || "" };
 }
 
 exports.main = async (event) => {
   try {
-    const { password, action, date, id, patch, names, configPatch } = event || {};
+    const { password, action, date, id, patch, names, configPatch, name } = event || {};
     const cfgRow = check(await db.from("app_config").select("*").eq("key", "main"))[0];
     if (!cfgRow) return { ok: false, error: "配置未初始化" };
     const config = mapConfig(cfgRow);
@@ -44,7 +44,19 @@ exports.main = async (event) => {
 
     if (action === "list") {
       const rows = check(await db.from("leaves").select("*").eq("leave_date", date || "1970-01-01").order("created_at"));
-      return { ok: true, rows: rows.map(mapRow), config };
+      // 同一设备当日替多人提交 → 异常标记
+      const deviceCount = {};
+      rows.forEach(r => { if (r.device_id) deviceCount[r.device_id] = (deviceCount[r.device_id] || 0) + 1; });
+      const dupDevices = Object.keys(deviceCount).filter(d => deviceCount[d] > 1);
+      // 已设请假码的姓名（供后台「重置码」按钮显隐）
+      const pinRows = check(await db.from("student_pins").select("name").order("name")) || [];
+      const pinNames = pinRows.map(r => r.name);
+      return { ok: true, rows: rows.map(mapRow), config, dupDevices, pinNames };
+    }
+    if (action === "resetPin") {
+      if (typeof name !== "string" || !name.trim()) return { ok: false, error: "缺少姓名" };
+      check(await db.from("student_pins").delete().eq("name", name.trim()));
+      return { ok: true, name: name.trim() };
     }
     if (action === "all") {
       const rows = check(await db.from("leaves").select("*"));

@@ -1,5 +1,6 @@
 const pkg = require("@cloudbase/js-sdk");
 const cloudbase = pkg.default || pkg;
+const crypto = require("crypto");
 
 const ENV = process.env.CLOUDBASE_ENV || "YOUR_ENV_ID";
 const app = cloudbase.init({ env: ENV });
@@ -16,26 +17,83 @@ function check(res) {
   if (res && res.error) throw new Error(res.error.message || String(res.error));
   return res.data;
 }
-function mapRow(row) {
-  if (!row) return row;
-  return { _id: row.id, name: row.name, slot: row.slot, reason: row.reason, createdAt: row.created_at, updatedAt: row.updated_at };
+function hashPass(salt, password) {
+  return crypto.createHash("sha256").update(salt + password).digest("hex");
+}
+
+// 实例级 PIN 失败限速：同一姓名连续猜错 5 次后，10 分钟内拒绝
+const pinFails = new Map();
+function isRateLimited(name) {
+  const f = pinFails.get(name);
+  if (!f) return false;
+  if (Date.now() < f.until) return f.count >= 5;
+  pinFails.delete(name);
+  return false;
+}
+function markFail(name) {
+  const f = pinFails.get(name) || { count: 0, until: 0 };
+  f.count += 1;
+  if (f.count >= 5) f.until = Date.now() + 10 * 60 * 1000;
+  pinFails.set(name, f);
+}
+function clearFails(name) { pinFails.delete(name); }
+
+// 校验请假码；首次提交时自动设置（allowFirst=true）。返回 {ok, error?, mode?}
+async function ensurePin(name, pinRaw, allowFirst) {
+  if (isRateLimited(name)) return { ok: false, error: "尝试次数过多，请 10 分钟后再试" };
+  const pins = check(await db.from("student_pins").select("*").eq("name", name));
+  if (!pins.length) {
+    if (!allowFirst) return { ok: false, error: "该姓名尚未设置请假码，请先提交一次完成设置" };
+    if (!/^\d{4}$/.test(pinRaw)) return { ok: false, error: "请设置 4 位数字请假码（首次提交时自行设置并牢记）" };
+    const salt = crypto.randomBytes(4).toString("hex");
+    const now = new Date().toISOString();
+    const row = { name, pin_salt: salt, pin_hash: hashPass(salt, pinRaw), created_at: now, updated_at: now };
+    try {
+      check(await db.from("student_pins").insert(row));
+    } catch (e) {
+      // 并发双击首设：主键冲突后重新读取，走"已有码"匹配分支
+      const again = check(await db.from("student_pins").select("*").eq("name", name));
+      if (!again.length) throw e;
+      const r = again[0];
+      if (hashPass(r.pin_salt, pinRaw) !== r.pin_hash) {
+        markFail(name);
+        return { ok: false, error: "请假码错误，请重新输入" };
+      }
+    }
+    clearFails(name);
+    return { ok: true, mode: "first" };
+  }
+  const r = pins[0];
+  if (!/^\d{4}$/.test(pinRaw) || hashPass(r.pin_salt, pinRaw) !== r.pin_hash) {
+    markFail(name);
+    return { ok: false, error: "请假码错误，请重新输入" };
+  }
+  clearFails(name);
+  return { ok: true, mode: "existing" };
 }
 
 exports.main = async (event) => {
   try {
-    const { action = "submit", date, name, slot, reason } = event || {};
+    const { action = "submit", date, name, slot, reason, pin, deviceId } = event || {};
     const info = shanghai();
     const cfg = check(await db.from("app_config").select("*").eq("key", "main"))[0] || { deadline: "17:30" };
     const target = info.time < cfg.deadline ? info.date : nextDate(info.date);
 
     if (date !== target) return { ok: false, error: "只能提交当前应报日期（" + target + "）", target };
     if (typeof name !== "string" || !name.trim()) return { ok: false, error: "请选择姓名" };
+    const cleanName = name.trim();
 
-    const roster = check(await db.from("roster").select("id").eq("name", name.trim()));
+    const roster = check(await db.from("roster").select("id").eq("name", cleanName));
     if (!roster.length) return { ok: false, error: "姓名不在班级名单中" };
 
+    const did = typeof deviceId === "string" ? deviceId.slice(0, 64) : "";
+    const pinRaw = typeof pin === "string" ? pin.trim() : "";
+
+    // 撤销：只验请假码，不限设备（请假码即身份凭证）
     if (action === "cancel") {
-      check(await db.from("leaves").delete().eq("leave_date", target).eq("name", name.trim()));
+      const p = await ensurePin(cleanName, pinRaw, false);
+      if (!p.ok) return { ok: false, error: p.error, pinRequired: true };
+      check(await db.from("leaves").delete().eq("leave_date", target).eq("name", cleanName));
       const rows = check(await db.from("leaves").select("id").eq("leave_date", target));
       return { ok: true, action: "cancel", target, count: rows.length };
     }
@@ -43,8 +101,23 @@ exports.main = async (event) => {
     if (typeof slot !== "string" || !slot.trim() || slot.length > 100) return { ok: false, error: "请选择或填写请假时段" };
     if (typeof reason !== "string" || reason.length > 500) return { ok: false, error: "原因不能超过 500 字" };
 
-    const existing = check(await db.from("leaves").select("id").eq("leave_date", target).eq("name", name.trim()));
-    const payload = { leave_date: target, name: name.trim(), slot: slot.trim(), reason: reason.trim(), updated_at: new Date().toISOString() };
+    // 请假码：首次设置 / 之后校验（身份先于额度）
+    const p = await ensurePin(cleanName, pinRaw, true);
+    if (!p.ok) return { ok: false, error: p.error, pinRequired: true };
+
+    // 设备限额：一台设备一天只能为一人提交；同姓名（修改/覆盖）放行；空设备ID放行
+    if (did) {
+      const devRows = check(await db.from("leaves").select("name").eq("leave_date", target).eq("device_id", did));
+      if ((devRows || []).some(r => r.name !== cleanName)) {
+        return { ok: false, error: "本设备今日已为其他同学提交过请假，如需代填请联系班长处理", deviceLimit: true };
+      }
+    }
+
+    const existing = check(await db.from("leaves").select("id").eq("leave_date", target).eq("name", cleanName));
+    const payload = {
+      leave_date: target, name: cleanName, slot: slot.trim(), reason: reason.trim(),
+      device_id: did, updated_at: new Date().toISOString()
+    };
     if (existing.length) {
       check(await db.from("leaves").update(payload).eq("id", existing[0].id));
     } else {
@@ -52,7 +125,7 @@ exports.main = async (event) => {
       check(await db.from("leaves").insert(payload));
     }
     const rows = check(await db.from("leaves").select("id").eq("leave_date", target));
-    return { ok: true, action: "submit", target, count: rows.length };
+    return { ok: true, action: "submit", target, count: rows.length, pinMode: p.mode };
   } catch (err) {
     return { ok: false, error: (err && err.message) || String(err) };
   }
