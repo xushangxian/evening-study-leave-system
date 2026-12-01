@@ -1094,6 +1094,17 @@ function showView(v){
   if(w){w.hidden=(v!=='admin'||!MONITOR);if(MONITOR)w.textContent='欢迎，'+MONITOR;}
   window.scrollTo(0,0);
 }
+/* 从后台/报告页返回填写页：后台加载过全班数据到 LEAVES，必须重新按设备私有加载覆盖，
+   否则前台姓名网格会残留显示他人请假状态。同时清空口令与后台状态。 */
+function backToForm(){
+  sessionStorage.removeItem(LS_P+'pwd');PWD='';
+  S.adminDate='';S.simulateNext=false;
+  LEAVES={};
+  showView('form');
+  return loadMyLeaves(effectiveTarget()).catch(function(){}).then(function(){
+    renderDateCard();renderNames();renderSlots();renderSubmitBar();
+  });
+}
 function enterAdmin(r){
   PWD=r.pwd;sessionStorage.setItem(LS_P+'pwd',PWD);
   CFG=cfgFromAdmin(r.config);
@@ -1180,13 +1191,13 @@ function boot(){
     const p=$('settingsPanel');p.hidden=!p.hidden;
     if(!p.hidden){renderSettings();p.scrollIntoView({behavior:'smooth',block:'start'});}
   };
-  $('dLogout').onclick=function(){sessionStorage.removeItem(LS_P+'pwd');PWD='';showView('form');};
+  $('dLogout').onclick=function(){backToForm();};
   $('expPng').onclick=exportPng;$('expPresentPng').onclick=exportPresentPng;
   $('expCsv').onclick=exportCsv;$('expJson').onclick=exportJson;
   $('openReport').onclick=function(){window.open(location.pathname+'?date='+S.adminDate,'_blank');};
   $('reportTabLeave').onclick=function(){if(S.reportDate)renderReportView(S.reportDate,'leave');};
   $('reportTabPresent').onclick=function(){if(S.reportDate)renderReportView(S.reportDate,'present');};
-  $('reportBack').onclick=function(){history.replaceState(null,'',location.pathname);showView('form');};
+  $('reportBack').onclick=function(){history.replaceState(null,'',location.pathname);backToForm();};
   $('rosterAdd').onclick=function(){
     const box=$('rosterEdit'),item=el('div','re-item');
     const inp=el('input');inp.placeholder='姓名';inp.setAttribute('aria-label','姓名');
