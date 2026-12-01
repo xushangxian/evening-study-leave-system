@@ -78,15 +78,14 @@ exports.main = async (event) => {
     const info = shanghai();
 
     // 前台私有读取：本机设备只拿到自己那天的请假记录（其余成员对前台不可见）
-    // 放在所有校验之前，避免受 target/姓名/理由等提交校验影响
+    // 放在所有校验之前，避免受 target/姓名/理由等提交校验影响。
+    // 不返回当天总人数：请假用户不应得知有谁/多少人请假。
     if (action === "mine") {
       const d = (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) ? date : info.date;
       const mDid = typeof deviceId === "string" ? deviceId.slice(0, 64) : "";
-      if (!mDid) return { ok: true, rows: [], count: 0 };
+      if (!mDid) return { ok: true, rows: [] };
       const rows = check(await db.from("leaves").select("*").eq("leave_date", d).eq("device_id", mDid));
-      // 只回传人数，不暴露任何姓名/原因——前台可显示"已报 N 人"但看不到是谁
-      const all = check(await db.from("leaves").select("id").eq("leave_date", d));
-      return { ok: true, rows, count: (all || []).length };
+      return { ok: true, rows };
     }
 
     const cfg = check(await db.from("app_config").select("*").eq("key", "main"))[0] || { deadline: "17:30" };

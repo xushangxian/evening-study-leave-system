@@ -520,12 +520,11 @@ function loadRoster(){
   });
 }
 /* 前台私有加载：只拿本设备当天那一两条记录（服务端按 deviceId 过滤，其他成员对前台不可见）。
-   同时接收当天总人数用于统计展示，但不含任何姓名/原因。 */
+   前台不返回任何请假人数，避免请假用户得知有谁/多少人请假。 */
 function loadMyLeaves(date){
   return callFn('submit',{action:'mine',date:date,deviceId:getDeviceId()}).then(function(r){
     if(!r.ok)throw new Error(r.error||'加载失败');
     LEAVES[date]=(r.rows||[]).map(mapLeave);
-    S.dayCount[date]=r.count||0;
   });
 }
 /* 后台全量加载：走 admin 云函数（口令保护），仅班长可用。 */
@@ -533,7 +532,6 @@ function loadAdminLeaves(date){
   return callFn('admin',{password:PWD,action:'list',date:date}).then(function(r){
     if(!r.ok)throw new Error(r.error||'加载失败');
     LEAVES[date]=(r.rows||[]).map(mapLeave);
-    S.dayCount[date]=(r.rows||[]).length;
     return r;
   });
 }
@@ -597,7 +595,7 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[],pins:{},students:[],dayCount:{}};
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[],pins:{},students:[]};
 function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
 
 function renderDateCard(){
@@ -684,11 +682,9 @@ function reasonChips(){return [].slice.call(document.querySelectorAll('#reasonCh
 function renderSubmitBar(){
   const btn=$('submitBtn'),fb=$('feedback'),rv=$('revokeBtn');
   const d=effectiveTarget();
-  // 人数来自服务端统计（仅数字，不暴露姓名）；前台 LEAVES 只含本设备记录
-  const n=(S.dayCount[d]!=null?S.dayCount[d]:leavesOf(d).length);
   if(S.recordId&&S.locked){
     btn.textContent='已提交 · 点此修改';btn.classList.add('done');btn.disabled=false;
-    fb.hidden=false;$('feedbackText').innerHTML='已提交 · 当前已报 <b>'+n+'</b> 人';
+    fb.hidden=false;$('feedbackText').textContent='已记录你的请假';
     rv.hidden=false;
     const locked=isLocked(d);
     rv.textContent=locked?'已截止 · 自行修改 / 撤销已锁定':'撤销本次请假';
@@ -700,7 +696,7 @@ function renderSubmitBar(){
       fb.hidden=false;$('feedbackText').textContent='修改中，点「保存修改」完成';
       rv.hidden=false;rv.disabled=false;rv.textContent='撤销本次请假';
     }else{
-      fb.hidden=n===0;$('feedbackText').innerHTML='当前已报 <b>'+n+'</b> 人';rv.hidden=true;
+      fb.hidden=true;rv.hidden=true;
     }
   }
 }
@@ -740,7 +736,7 @@ function doSubmit(){
     .then(function(){
       const rec=leavesOf(date).find(l=>l.name===S.name);
       S.recordId=rec?rec._id:null;S.locked=true;
-      toast('已提交 · 当前已报 '+(S.dayCount[date]||0)+' 人');
+      toast('已提交');
     })
     .catch(function(e){toast(e.message||'提交失败');})
     .then(function(){
