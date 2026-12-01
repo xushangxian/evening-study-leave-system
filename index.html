@@ -45,6 +45,7 @@ button{cursor:pointer;border:none;background:none;padding:0}
   letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink);
   transition:color var(--dur) var(--ease)}
 .nav-cta:hover{color:var(--color-light-grey)}
+.nav-welcome{margin-left:auto;font-size:var(--text-body);font-weight:var(--w-medium);color:var(--color-mid-grey)}
 .mode-pill{display:none}
 
 /* page */
@@ -69,6 +70,11 @@ button{cursor:pointer;border:none;background:none;padding:0}
 .hero-meta{font-size:var(--text-body);color:var(--color-light-grey)}
 .hero-deadline{font-size:var(--text-body);font-weight:var(--w-medium);color:var(--color-ink);
   border:1px solid var(--color-border-grey);border-radius:var(--r);padding:6px 12px}
+
+/* notice bar */
+.notice-bar{margin-top:var(--sp-16);background:var(--surface-panel);border:1px solid var(--color-border-grey);
+  border-left:2px solid var(--color-ink);border-radius:var(--r);padding:var(--sp-16) var(--sp-24);
+  font-size:var(--text-body);color:var(--color-deep-grey);line-height:1.75;white-space:pre-line}
 
 /* section head */
 .sec-title{font-size:var(--text-subheading);font-weight:var(--w-light);letter-spacing:-.01em}
@@ -257,6 +263,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
   <div class="nav-in">
     <div class="nav-title" id="brandClass">示例班级</div>
     <span class="mode-pill" id="modeTag" hidden>本地预览</span>
+    <span class="nav-welcome" id="navWelcome" hidden></span>
     <button class="nav-cta" id="adminEntry">班长入口</button>
   </div>
 </header>
@@ -274,6 +281,8 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
       <span class="hero-meta" id="dcFoot"></span>
     </div>
   </section>
+
+  <div class="notice-bar" id="noticeBar" hidden></div>
 
   <section class="section">
     <div class="sec-head">
@@ -310,14 +319,14 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
   <section class="section">
     <div class="sec-head">
       <h2 class="sec-title">原因</h2>
-      <span class="sec-note">点选标签后，必须补充具体原因</span>
+      <span class="sec-note">点选标签后补充具体原因，至少 10 个字</span>
     </div>
     <div class="chips" id="reasonChips">
       <button class="chip" data-r="生病">生病</button>
       <button class="chip" data-r="有事">有事</button>
       <button class="chip" data-r="其他">其他</button>
     </div>
-    <textarea id="reasonInput" rows="3" placeholder="点上方标签，如「生病：发烧 38.5°C 需去诊所」" aria-label="请假原因"></textarea>
+    <textarea id="reasonInput" rows="3" placeholder="点上方标签后补充具体原因，至少 10 个字，如「生病：发烧 38.5 度，需前往诊所就诊」" aria-label="请假原因"></textarea>
   </section>
 
   <div class="admin-entry">
@@ -436,6 +445,8 @@ const _CFG=(typeof window!=='undefined'&&window.APP_CONFIG)||{};
 const ENV=_CFG.envId||'YOUR_ENV_ID';
 const REGION=_CFG.region||'ap-shanghai';
 const PUBKEY=_CFG.publishableKey||'YOUR_PUBLISHABLE_KEY';
+const MONITOR=_CFG.monitorName||'';
+const NOTICE=_CFG.noticeText||'';
 const LS_P='ylxq_';
 
 /* 设备标识：首次打开自动生成并存入 localStorage，全程无感。
@@ -508,9 +519,22 @@ function loadRoster(){
     chk(r);ROSTER=r.data.map(function(x){return {name:x.name,order:x.sort_order};});
   });
 }
-function loadLeaves(date){
-  return db.from('leaves').select('*').eq('leave_date',date).order('created_at').then(function(r){
-    chk(r);LEAVES[date]=r.data.map(mapLeave);
+/* 前台私有加载：只拿本设备当天那一两条记录（服务端按 deviceId 过滤，其他成员对前台不可见）。
+   同时接收当天总人数用于统计展示，但不含任何姓名/原因。 */
+function loadMyLeaves(date){
+  return callFn('submit',{action:'mine',date:date,deviceId:getDeviceId()}).then(function(r){
+    if(!r.ok)throw new Error(r.error||'加载失败');
+    LEAVES[date]=(r.rows||[]).map(mapLeave);
+    S.dayCount[date]=r.count||0;
+  });
+}
+/* 后台全量加载：走 admin 云函数（口令保护），仅班长可用。 */
+function loadAdminLeaves(date){
+  return callFn('admin',{password:PWD,action:'list',date:date}).then(function(r){
+    if(!r.ok)throw new Error(r.error||'加载失败');
+    LEAVES[date]=(r.rows||[]).map(mapLeave);
+    S.dayCount[date]=(r.rows||[]).length;
+    return r;
   });
 }
 function getRoster(){return ROSTER.slice().sort(function(a,b){return a.order-b.order;});}
@@ -530,6 +554,38 @@ function toast(msg){
   const t=el('div','toast',msg);document.body.appendChild(t);
   setTimeout(()=>{t.remove();},2600);
 }
+/* 自定义确认弹窗：替代原生 confirm（部分小程序/App 内嵌浏览器会把"取消"按钮渲染成"关闭网页"，文案不可控）*/
+function askConfirm(msg,onOk){
+  const host=$('overlayHost');host.innerHTML='';
+  const m=el('div','modal'),box=el('div','modal-box');
+  box.appendChild(el('p',null,msg));
+  const row=el('div','btn-row');
+  const ok=el('button','btn-line main','确定');
+  const cancel=el('button','btn-line','取消');
+  cancel.onclick=function(){host.innerHTML='';};
+  ok.onclick=function(){host.innerHTML='';onOk();};
+  row.appendChild(ok);row.appendChild(cancel);
+  box.appendChild(row);m.appendChild(box);host.appendChild(m);
+  m.addEventListener('click',function(e){if(e.target===m)host.innerHTML='';});
+}
+/* 自定义输入弹窗：替代原生 prompt */
+function askPrompt(title,msg,placeholder,onOk){
+  const host=$('overlayHost');host.innerHTML='';
+  const m=el('div','modal'),box=el('div','modal-box');
+  box.appendChild(el('h3',null,title));
+  if(msg)box.appendChild(el('p',null,msg));
+  const inp=el('input');inp.placeholder=placeholder||'';
+  const row=el('div','btn-row');
+  const ok=el('button','btn-line main','确定');
+  const cancel=el('button','btn-line','取消');
+  cancel.onclick=function(){host.innerHTML='';};
+  ok.onclick=function(){const v=inp.value;host.innerHTML='';onOk(v);};
+  inp.onkeydown=function(e){if(e.key==='Enter')ok.onclick();};
+  row.appendChild(ok);row.appendChild(cancel);
+  box.appendChild(inp);box.appendChild(row);m.appendChild(box);host.appendChild(m);
+  setTimeout(()=>inp.focus(),60);
+  m.addEventListener('click',function(e){if(e.target===m)host.innerHTML='';});
+}
 function isWeChat(){return /MicroMessenger/i.test(navigator.userAgent);}
 function downloadBlob(blob,filename){
   const url=URL.createObjectURL(blob);
@@ -541,7 +597,7 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[],pins:{},students:[]};
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[],pins:{},students:[],dayCount:{}};
 function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
 
 function renderDateCard(){
@@ -628,7 +684,8 @@ function reasonChips(){return [].slice.call(document.querySelectorAll('#reasonCh
 function renderSubmitBar(){
   const btn=$('submitBtn'),fb=$('feedback'),rv=$('revokeBtn');
   const d=effectiveTarget();
-  const n=leavesOf(d).length;
+  // 人数来自服务端统计（仅数字，不暴露姓名）；前台 LEAVES 只含本设备记录
+  const n=(S.dayCount[d]!=null?S.dayCount[d]:leavesOf(d).length);
   if(S.recordId&&S.locked){
     btn.textContent='已提交 · 点此修改';btn.classList.add('done');btn.disabled=false;
     fb.hidden=false;$('feedbackText').innerHTML='已提交 · 当前已报 <b>'+n+'</b> 人';
@@ -660,12 +717,13 @@ function doSubmit(){
   const reason=$('reasonInput').value.trim();
   if(!reason){toast('请填写请假原因');$('reasonInput').focus();return;}
   const chipHit=reasonChips().find(function(t){return reason===t||reason.indexOf(t+'：')===0||reason.indexOf(t+':')===0;});
+  let reasonBody=reason;
   if(chipHit){
     const sep=reason.indexOf('：')===chipHit.length?chipHit+'：':chipHit+':';
-    const body=reason.slice(sep.length).trim();
-    if(!body){toast('请在「'+chipHit+'：」后补充具体原因');$('reasonInput').focus();return;}
-    if(body.length<2){toast('原因太简略，请写清楚具体情况');$('reasonInput').focus();return;}
+    reasonBody=reason.slice(sep.length).trim();
+    if(!reasonBody){toast('请在「'+chipHit+'：」后补充具体原因');$('reasonInput').focus();return;}
   }
+  if(reasonBody.replace(/\s/g,'').length<10){toast('请假原因至少 10 个字，请写清楚具体情况');$('reasonInput').focus();return;}
   const date=targetDate();
   const pin=$('pinInput').value.trim();
   if(!/^\d{4}$/.test(pin)){toast('请输入 4 位数字请假码（首次填写即设置）');$('pinInput').focus();return;}
@@ -677,12 +735,12 @@ function doSubmit(){
         throw new Error(r.error||'提交失败');
       }
       S.simulateNext=false;
-      return loadLeaves(date);
+      return loadMyLeaves(date);
     })
     .then(function(){
       const rec=leavesOf(date).find(l=>l.name===S.name);
       S.recordId=rec?rec._id:null;S.locked=true;
-      toast('已提交 · 当前已报 '+leavesOf(date).length+' 人');
+      toast('已提交 · 当前已报 '+(S.dayCount[date]||0)+' 人');
     })
     .catch(function(e){toast(e.message||'提交失败');})
     .then(function(){
@@ -692,16 +750,17 @@ function doSubmit(){
 function doRevoke(){
   if(!S.recordId)return;
   const date=targetDate();
-  if(!confirm('撤销「'+S.name+'」在 '+mdText(date)+' 的请假？'))return;
   const pin=$('pinInput').value.trim();
   if(!/^\d{4}$/.test(pin)){toast('请输入 4 位数字请假码后撤销');$('pinInput').focus();return;}
-  callFn('submit',{action:'cancel',date:date,name:S.name,pin:pin,deviceId:getDeviceId()})
-    .then(function(r){if(!r.ok)throw new Error(r.error||'撤销失败');return loadLeaves(date);})
-    .then(function(){
-      S.recordId=null;S.locked=false;S.reason='';$('reasonInput').value='';syncChips();toast('已撤销');
-    })
-    .catch(function(e){toast(e.message||'撤销失败');})
-    .then(function(){renderNames();renderSubmitBar();});
+  askConfirm('撤销「'+S.name+'」在 '+mdText(date)+' 的请假？',function(){
+    callFn('submit',{action:'cancel',date:date,name:S.name,pin:pin,deviceId:getDeviceId()})
+      .then(function(r){if(!r.ok)throw new Error(r.error||'撤销失败');return loadMyLeaves(date);})
+      .then(function(){
+        S.recordId=null;S.locked=false;S.reason='';$('reasonInput').value='';syncChips();toast('已撤销');
+      })
+      .catch(function(e){toast(e.message||'撤销失败');})
+      .then(function(){renderNames();renderSubmitBar();});
+  });
 }
 
 /* ============================================================
@@ -747,21 +806,23 @@ function renderAdmin(){
     if(S.pinNames.indexOf(r.name)>=0){
       const bPin=el('button','btn-text','重置码');
       bPin.onclick=function(){
-        if(!confirm('重置「'+r.name+'」的请假码？其下次提交需重新设置 4 位码。'))return;
-        callFn('admin',{password:PWD,action:'resetPin',name:r.name})
-          .then(function(x){if(!x.ok)throw new Error(x.error||'重置失败');
-            S.pinNames=S.pinNames.filter(function(n){return n!==r.name;});toast('已重置 · 该同学下次提交时重新设码');renderAdmin();})
-          .catch(function(e){toast(e.message||'重置失败');});
+        askConfirm('重置「'+r.name+'」的请假码？其下次提交需重新设置 4 位码。',function(){
+          callFn('admin',{password:PWD,action:'resetPin',name:r.name})
+            .then(function(x){if(!x.ok)throw new Error(x.error||'重置失败');
+              S.pinNames=S.pinNames.filter(function(n){return n!==r.name;});toast('已重置 · 该同学下次提交时重新设码');renderAdmin();})
+            .catch(function(e){toast(e.message||'重置失败');});
+        });
       };
       ops.appendChild(bPin);
     }
     bEdit.onclick=function(){editRow(r);};
     bDel.onclick=function(){
-      if(!confirm('删除 '+r.name+' 在 '+mdText(d)+' 的请假？删除不可撤销'))return;
-      callFn('admin',{password:PWD,action:'delete',id:r._id})
-        .then(function(x){if(!x.ok)throw new Error(x.error||'删除失败');return loadLeaves(d);})
-        .then(function(){toast('已删除');renderAdmin();})
-        .catch(function(e){toast(e.message||'删除失败');});
+      askConfirm('删除 '+r.name+' 在 '+mdText(d)+' 的请假？删除不可撤销',function(){
+        callFn('admin',{password:PWD,action:'delete',id:r._id})
+          .then(function(x){if(!x.ok)throw new Error(x.error||'删除失败');return loadAdminLeaves(d);})
+          .then(function(){toast('已删除');renderAdmin();})
+          .catch(function(e){toast(e.message||'删除失败');});
+      });
     };
     ops.appendChild(bEdit);ops.appendChild(bDel);row.appendChild(ops);
     box.appendChild(row);
@@ -783,22 +844,23 @@ function renderPins(){
     const ops=el('div','a-ops');
     const bSet=el('button','btn-text',cur?'改码':'设置');
     bSet.onclick=function(){
-      const np=prompt('为「'+st.name+'」设置 4 位数字请假码（将覆盖原码）：');
-      if(np===null)return;
-      if(!/^\d{4}$/.test(np.trim())){toast('请假码必须是 4 位数字');return;}
-      callFn('admin',{password:PWD,action:'setPin',name:st.name,pin:np.trim()})
-        .then(function(x){if(!x.ok)throw new Error(x.error||'设置失败');
-          S.pins[st.name]=np.trim();toast('已设置「'+st.name+'」的请假码');renderPins();})
-        .catch(function(e){toast(e.message||'设置失败');});
+      askPrompt('设置请假码','为「'+st.name+'」设置 4 位数字请假码（将覆盖原码）：','4 位数字',function(np){
+        if(!np||!/^\d{4}$/.test(np.trim())){toast('请假码必须是 4 位数字');return;}
+        callFn('admin',{password:PWD,action:'setPin',name:st.name,pin:np.trim()})
+          .then(function(x){if(!x.ok)throw new Error(x.error||'设置失败');
+            S.pins[st.name]=np.trim();toast('已设置「'+st.name+'」的请假码');renderPins();})
+          .catch(function(e){toast(e.message||'设置失败');});
+      });
     };
     const bClr=el('button','btn-text danger','清除');
     bClr.onclick=function(){
-      if(!confirm('清除「'+st.name+'」的请假码？其下次提交需重新设置。'))return;
-      callFn('admin',{password:PWD,action:'resetPin',name:st.name})
-        .then(function(x){if(!x.ok)throw new Error(x.error||'清除失败');
-          delete S.pins[st.name];S.pinNames=S.pinNames.filter(function(n){return n!==st.name;});
-          toast('已清除');renderPins();renderAdmin();})
-        .catch(function(e){toast(e.message||'清除失败');});
+      askConfirm('清除「'+st.name+'」的请假码？其下次提交需重新设置。',function(){
+        callFn('admin',{password:PWD,action:'resetPin',name:st.name})
+          .then(function(x){if(!x.ok)throw new Error(x.error||'清除失败');
+            delete S.pins[st.name];S.pinNames=S.pinNames.filter(function(n){return n!==st.name;});
+            toast('已清除');renderPins();renderAdmin();})
+          .catch(function(e){toast(e.message||'清除失败');});
+      });
     };
     ops.appendChild(bSet);ops.appendChild(bClr);row.appendChild(ops);
     box.appendChild(row);
@@ -817,7 +879,7 @@ function editRow(r){
   const cancel=el('button','btn-line','取消');
   ok.onclick=function(){
     callFn('admin',{password:PWD,action:'update',id:r._id,patch:{slot:inp.value.trim()||r.slot,reason:ta.value.trim()}})
-      .then(function(x){if(!x.ok)throw new Error(x.error||'保存失败');return loadLeaves(r.date);})
+      .then(function(x){if(!x.ok)throw new Error(x.error||'保存失败');return loadAdminLeaves(r.date);})
       .then(function(){toast('已保存');host.innerHTML='';renderAdmin();})
       .catch(function(e){toast(e.message||'保存失败');});
   };
@@ -883,21 +945,27 @@ function fitText(ctx,text,maxW){
   return t+'…';
 }
 function drawReport(date){
-  const rows=leavesOf(date),W=750,PAD=56;
+  const rows=leavesOf(date),W=800,PAD=48;
   const c=document.createElement('canvas'),ctx=c.getContext('2d');
-  c.width=W;c.height=800;
+  c.width=W;
   const FONT='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
   const F={brand:'500 24px '+FONT,title:'600 66px '+FONT,meta:'400 25px '+FONT,
-    head:'500 22px '+FONT,cell:'400 26px '+FONT,cellB:'600 26px '+FONT};
-  const COL={no:PAD,name:PAD+58,slot:PAD+212,reason:PAD+436};
-  const REASON_W=W-PAD-COL.reason;
+    head:'500 22px '+FONT,cell:'400 26px '+FONT,cellB:'600 26px '+FONT,reason:'400 24px '+FONT};
+  const COL={no:PAD,name:PAD+52,slot:PAD+152,reason:PAD+334};
+  const REASON_W=W-PAD-COL.reason;      // ≈370px，24px 字体约 15 字，超出自动换行
+  const SLOT_W=COL.reason-COL.slot-16;  // ≈166px
+  // 时段列仍单行截断；原因列按宽度完整换行，不截断成省略号
   ctx.font=F.cell;
-  const laid=rows.map(r=>({r,slot:fitText(ctx,String(r.slot||'').replace(/^全程\s*/,''),COL.reason-COL.slot-24),reason:fitText(ctx,r.reason||'—',REASON_W)}));
-  const ROW_H=68;
+  const slots=rows.map(r=>fitText(ctx,String(r.slot||'').replace(/^全程\s*/,''),SLOT_W));
+  ctx.font=F.reason;
+  const laid=rows.map((r,i)=>({r,slot:slots[i],lines:wrapText(ctx,String(r.reason||'—'),REASON_W)}));
+  const LINE_H=32,PAD_Y=14,MIN_ROW=62;
+  const rowH=it=>Math.max(MIN_ROW,it.lines.length*LINE_H+PAD_Y*2);
   const TOP=288,HEAD_H=62;
-  let bodyH=laid.length*ROW_H;if(!rows.length)bodyH=180;
+  const bodyH=laid.length?laid.reduce((s,it)=>s+rowH(it),0):180;
   const H=TOP+HEAD_H+bodyH+72;c.height=H;
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
+  ctx.textBaseline='alphabetic';
   ctx.fillStyle='#86868b';ctx.font=F.brand;ctx.fillText(CFG.className,PAD,92);
   ctx.fillStyle='#1d1d1f';ctx.font=F.title;ctx.fillText(mdText(date),PAD,182);
   ctx.fillStyle='#86868b';ctx.font=F.meta;ctx.fillText(weekday(date)+' · 晚自习请假名单 · 共 '+rows.length+' 人',PAD,232);
@@ -907,16 +975,20 @@ function drawReport(date){
   ctx.fillText('序号',COL.no,y+40);ctx.fillText('姓名',COL.name,y+40);
   ctx.fillText('时段',COL.slot,y+40);ctx.fillText('原因',COL.reason,y+40);
   y+=HEAD_H;
-  if(!rows.length){ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText('当日暂无请假记录',PAD,y+70);y+=140;}
+  if(!rows.length){ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText('当日暂无请假记录',PAD,y+70);y+=180;}
+  ctx.textBaseline='middle';
   laid.forEach((it,i)=>{
-    const cy=y+44;
-    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(String(i+1),COL.no,cy);
-    ctx.fillStyle='#1d1d1f';ctx.font=F.cellB;ctx.fillText(it.r.name,COL.name,cy);
-    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(it.slot,COL.slot,cy);
-    ctx.fillStyle='#1d1d1f';ctx.font=F.cell;ctx.fillText(it.reason,COL.reason,cy);
-    y+=ROW_H;ctx.strokeStyle='#f5f5f7';ctx.lineWidth=2;
+    const rh=rowH(it),mid=y+rh/2;
+    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(String(i+1),COL.no,mid);
+    ctx.fillStyle='#1d1d1f';ctx.font=F.cellB;ctx.fillText(it.r.name,COL.name,mid);
+    ctx.fillStyle='#86868b';ctx.font=F.cell;ctx.fillText(it.slot,COL.slot,mid);
+    ctx.fillStyle='#1d1d1f';ctx.font=F.reason;
+    const total=it.lines.length*LINE_H;let ly=mid-total/2+LINE_H/2;
+    it.lines.forEach(line=>{ctx.fillText(line,COL.reason,ly);ly+=LINE_H;});
+    y+=rh;ctx.strokeStyle='#f5f5f7';ctx.lineWidth=2;
     ctx.beginPath();ctx.moveTo(PAD-20,y);ctx.lineTo(W-PAD+20,y);ctx.stroke();
   });
+  ctx.textBaseline='alphabetic';
   return c;
 }
 /* 未请假名单：全班 roster 减去当日请假人，两列网格 */
@@ -1022,6 +1094,8 @@ function showView(v){
   $('viewAdmin').hidden=(v!=='admin');
   $('viewReport').hidden=(v!=='report');
   $('modeTag').hidden=true;
+  const w=$('navWelcome');
+  if(w){w.hidden=(v!=='admin'||!MONITOR);if(MONITOR)w.textContent='欢迎，'+MONITOR;}
   window.scrollTo(0,0);
 }
 function enterAdmin(r){
@@ -1034,7 +1108,7 @@ function enterAdmin(r){
   S.adminDate=d;showView('admin');renderAdmin();renderPins();
   $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
 }
-function askAdmin(){
+function askAdmin(onSuccess){
   const host=$('overlayHost');host.innerHTML='';
   const m=el('div','modal'),box=el('div','modal-box');
   box.appendChild(el('h3',null,'班长入口'));
@@ -1049,7 +1123,9 @@ function askAdmin(){
     callFn('admin',{password:p,action:'list',date:effectiveTarget()})
       .then(function(r){
         if(!r.ok)throw new Error(r.error||'口令错误');
-        r.pwd=p;enterAdmin(r);host.innerHTML='';
+        PWD=p;sessionStorage.setItem(LS_P+'pwd',PWD);host.innerHTML='';
+        if(typeof onSuccess==='function')onSuccess();
+        else{r.pwd=p;enterAdmin(r);}
       })
       .catch(function(e){toast(e.message||'口令错误');ok.disabled=false;});
   };
@@ -1092,17 +1168,17 @@ function boot(){
   $('ctEnd').addEventListener('change',function(e){S.customEnd=e.target.value;renderSlots();});
   $('adminEntry').onclick=openAdmin;
   $('adminEntryBottom').onclick=openAdmin;
-  $('dPrev').onclick=function(){S.adminDate=addDays(S.adminDate,-1);loadLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
-  $('dNext').onclick=function(){S.adminDate=addDays(S.adminDate,1);loadLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
+  $('dPrev').onclick=function(){S.adminDate=addDays(S.adminDate,-1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
+  $('dNext').onclick=function(){S.adminDate=addDays(S.adminDate,1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
   $('dToday').onclick=function(){
     S.adminDate=effectiveTarget();S.simulateNext=false;
-    loadLeaves(S.adminDate).then(function(){renderDateCard();renderNames();renderSlots();renderSubmitBar();renderAdmin();});
+    loadAdminLeaves(S.adminDate).then(function(){renderDateCard();renderNames();renderSlots();renderSubmitBar();renderAdmin();});
   };
   $('dSimulate').onclick=function(){
     S.simulateNext=!S.simulateNext;
     toast(S.simulateNext?'已模拟：17:30 之后（填明日）':'已恢复真实时间');
     renderDateCard();renderNames();renderSlots();renderSubmitBar();
-    S.adminDate=effectiveTarget();loadLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});
+    S.adminDate=effectiveTarget();loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});
   };
   $('dSettings').onclick=function(){
     const p=$('settingsPanel');p.hidden=!p.hidden;
@@ -1161,13 +1237,18 @@ function boot(){
     })
     .then(loadConfig)
     .then(loadRoster)
-    .then(function(){return loadLeaves(effectiveTarget());})
+    .then(function(){return loadMyLeaves(effectiveTarget());})
     .then(function(){
       $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
+      var nb=$('noticeBar');if(nb&&NOTICE){nb.textContent=NOTICE;nb.hidden=false;}
       var cb=$('qqCallbackUrl');if(cb&&_CFG.qqCallbackUrl)cb.textContent=_CFG.qqCallbackUrl;
       renderDateCard();renderNames();renderSlots();renderSubmitBar();
       const q=new URLSearchParams(location.search),qd=q.get('date'),qt=q.get('type');
-      if(qd&&/^\d{4}-\d{2}-\d{2}$/.test(qd))loadLeaves(qd).then(function(){renderReportView(qd,qt==='present'?'present':'leave');});
+      if(qd&&/^\d{4}-\d{2}-\d{2}$/.test(qd)){
+        // 报告页属后台功能，需班长口令才能读取全部名单
+        if(PWD) loadAdminLeaves(qd).then(function(){renderReportView(qd,qt==='present'?'present':'leave');}).catch(function(e){toast(e.message);showView('form');});
+        else askAdmin(function(){loadAdminLeaves(qd).then(function(){renderReportView(qd,qt==='present'?'present':'leave');}).catch(function(e){toast(e.message);});});
+      }
       else showView('form');
     })
     .catch(function(e){toast('云端连接失败：'+(e&&e.message||e));showView('form');});

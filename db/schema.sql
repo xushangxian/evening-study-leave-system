@@ -58,15 +58,16 @@ CREATE TABLE IF NOT EXISTS app_config (
 );
 
 -- ---------- 3. 行级安全（RLS） ----------
--- roster / leaves：匿名只读；app_config：匿名不可读基表，通过 config_public 视图只暴露必要字段。
+-- leaves：匿名不可直读（防前台看到"谁请假了"）。前台经 submit 云函数 action=mine 只取本设备记录；
+--         班长后台经 admin 云函数（口令）读全部。定时推送云函数以服务端权限读全部。
+-- app_config：匿名不可读基表，通过 config_public 视图只暴露必要字段。
 -- roster 基表不对 anon 开放（学号保密）；前端读 roster_public 视图（仅 id/name/sort_order）。
 ALTER TABLE roster      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE leaves      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_config  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE student_pins ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS anon_read_leaves ON leaves;
-CREATE POLICY anon_read_leaves ON leaves FOR SELECT TO anon USING (true);
+-- 不创建 anon_read_leaves 策略；leaves 基表不对 anon 开放 SELECT。
 
 -- student_pins 不建任何 anon policy，且显式收回 anon 权限（仅云函数管理员可读写）
 REVOKE ALL ON student_pins FROM anon;

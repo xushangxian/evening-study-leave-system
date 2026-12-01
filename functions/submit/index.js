@@ -76,6 +76,19 @@ exports.main = async (event) => {
   try {
     const { action = "submit", date, name, slot, reason, pin, deviceId } = event || {};
     const info = shanghai();
+
+    // 前台私有读取：本机设备只拿到自己那天的请假记录（其余成员对前台不可见）
+    // 放在所有校验之前，避免受 target/姓名/理由等提交校验影响
+    if (action === "mine") {
+      const d = (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) ? date : info.date;
+      const mDid = typeof deviceId === "string" ? deviceId.slice(0, 64) : "";
+      if (!mDid) return { ok: true, rows: [], count: 0 };
+      const rows = check(await db.from("leaves").select("*").eq("leave_date", d).eq("device_id", mDid));
+      // 只回传人数，不暴露任何姓名/原因——前台可显示"已报 N 人"但看不到是谁
+      const all = check(await db.from("leaves").select("id").eq("leave_date", d));
+      return { ok: true, rows, count: (all || []).length };
+    }
+
     const cfg = check(await db.from("app_config").select("*").eq("key", "main"))[0] || { deadline: "17:30" };
     const target = info.time < cfg.deadline ? info.date : nextDate(info.date);
 
@@ -100,18 +113,20 @@ exports.main = async (event) => {
     if (action !== "submit") return { ok: false, error: "未知操作" };
     if (typeof slot !== "string" || !slot.trim() || slot.length > 100) return { ok: false, error: "请选择或填写请假时段" };
     if (typeof reason !== "string" || reason.length > 500) return { ok: false, error: "原因不能超过 500 字" };
-    // 理由必须具体：仅有标签（或标签后空白）不通过
+    // 理由必须具体：去掉标签前缀后，去掉空白至少 10 个字
     const r = reason.trim();
     if (!r) return { ok: false, error: "请填写请假原因" };
-    const BARE_REASONS = ["生病", "有事", "其他"];
-    for (const t of BARE_REASONS) {
+    const TAGS = ["生病", "有事", "其他"];
+    let body = r;
+    for (const t of TAGS) {
       for (const sep of ["：", ":"]) {
         const pre = t + sep;
-        if (r === t || r === pre || (r.indexOf(pre) === 0 && !r.slice(pre.length).trim())) {
-          return { ok: false, error: "请在「" + t + "：」后补充具体原因" };
-        }
+        if (r === pre || r.indexOf(pre) === 0) { body = r.slice(pre.length).trim(); break; }
       }
+      if (body !== r) break;
     }
+    if (!body) return { ok: false, error: "请在标签后补充具体原因" };
+    if (body.replace(/\s/g, "").length < 10) return { ok: false, error: "请假原因至少 10 个字，请写清楚具体情况" };
 
     // 请假码：首次设置 / 之后校验（身份先于额度）
     const p = await ensurePin(cleanName, pinRaw, true);

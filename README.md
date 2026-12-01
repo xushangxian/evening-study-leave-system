@@ -29,7 +29,10 @@
 ├── cloudbaserc.example.json    # 部署配置模板 → 复制为 cloudbaserc.json
 ├── db/
 │   ├── schema.sql              # 建表 + 视图 + RLS 策略 + 初始配置
-│   └── seed.sql                # 虚拟示例名单（30 人）
+│   ├── seed.sql                # 虚拟示例名单（30 人）
+│   ├── migration_001_device_pin.sql   # 升级：设备标识 + 请假码表
+│   ├── migration_002_student_pin.sql  # 升级：学号 + 明文码 + roster 视图隔离
+│   └── migration_003_leaves_privacy.sql # 升级：收回 leaves 匿名读（前台隐私隔离）
 ├── functions/
 │   ├── hello/                  # HTTP 示例函数（连通性验证）
 │   ├── submit/                 # 学生提交/撤销请假
@@ -158,6 +161,7 @@ present-2026-11-29-9c728102.png
 | `db/seed.sql` | 写入虚拟示例名单（30 名「示例同学」），供演示/开源使用。 |
 | `db/migration_001_device_pin.sql` | 已有环境升级用：加 `device_id` 列、建 `student_pins` 表。幂等可重复执行。新环境执行 `schema.sql` 后无需再执行。 |
 | `db/migration_002_student_pin.sql` | 已有环境升级用：`roster` 加 `student_id`、`student_pins` 加 `pin_plain`，建 `roster_public` 视图并收回 roster 匿名权限。幂等可重复执行。新环境执行 `schema.sql` 后无需再执行。 |
+| `db/migration_003_leaves_privacy.sql` | 前台隐私隔离：收回匿名对 `leaves` 的 SELECT（前台只能经云函数看到本设备记录，后台经口令看全部）。幂等可重复执行。 |
 | `tools/setStudentPins.js` | 一次性脚本模板：导入学号 + 按学号后四位批量初始化请假码。按自己班级修改清单后运行。 |
 
 ### 数据表
@@ -219,8 +223,9 @@ present-2026-11-29-9c728102.png
 
 - **`config_public` 视图**：只暴露 `key / class_name / slots / deadline`，前端匿名只读此视图；口令哈希、Webhook、Secret 等物理密钥字段不在视图内，杜绝泄露。
 - **`roster_public` 视图**：只暴露 `id / name / sort_order`。`roster` 基表含 `student_id`（学号），**不对匿名开放**——因为请假码初始值是学号后四位，学号若匿名可读等于请假码泄露。前端读名单一律走此视图。
-- **行级安全（RLS）**：四张表均开启 RLS；匿名角色（`anon`）仅被授予 `leaves` 的 SELECT 与 `config_public`、`roster_public` 两个视图的 SELECT；`app_config`、`student_pins`、`roster` 基表不对匿名开放任何权限；所有写操作统一走云函数（服务端权限），不对前端开放。
-- **未请假名单算法**：不存表，实时计算 —— `roster` 全员姓名减去当日 `leaves` 姓名，按 `sort_order` 排序。
+- **行级安全（RLS）**：四张表均开启 RLS；匿名角色（`anon`）仅被授予 `config_public`、`roster_public` 两个视图的 SELECT；`leaves`、`app_config`、`student_pins`、`roster` 基表**均不对匿名开放**；所有写操作统一走云函数（服务端权限），不对前端开放。
+- **请假明细隔离（前台看不到谁请假）**：`leaves` 已收回匿名 SELECT。填写页只经 `submit` 云函数 `action=mine` 按设备标识读取**本设备自己那一条**（同设备重开可见自己请假）；班长后台经 `admin` 云函数（口令）读全部；定时推送云函数以服务端权限读全部。前台人数统计只取服务端返回的纯数字 `count`，不含任何姓名/原因。报告页（`?date=`）也需班长口令才能出图。
+- **未请假名单算法**：不存表，实时计算 —— `roster` 全员姓名减去当日 `leaves` 姓名，按 `sort_order` 排序（仅后台/推送可用）。
 
 ### 关系示意
 
@@ -398,7 +403,7 @@ node tools/roster.js class "示例班级"       # 修改班级名称
 
 ## 常见问题
 
-- **页面显示"初始化失败"/姓名列表为空**：检查 `config.js` 的 `envId`/`publishableKey` 是否正确；确认前端资源中 `config.js` 与 `index.html` 同目录部署；在云开发控制台确认已开启所需的登录方式（匿名登录）并且 `config_public`/`roster`/`leaves` 的匿名读策略已创建。
+- **页面显示"初始化失败"/姓名列表为空**：检查 `config.js` 的 `envId`/`publishableKey` 是否正确；确认前端资源中 `config.js` 与 `index.html` 同目录部署；在云开发控制台确认已开启匿名登录，且 `config_public`/`roster_public` 视图的匿名读权限已创建（`leaves` 基表从 v3 起**不对匿名开放**，前台改为经 `submit` 云函数 `action=mine` 读取）。
 - **定时不推送**：用 `tcb fn detail dailyPush` 查看 Triggers 是否正确；确认后台设置里对应渠道已开启且凭据已填。
 - **钉钉推送报加签错误**：确认 Webhook 与 `SEC` 密钥配对正确，服务器时间与北京时间一致。
 - **名单图片中文方框**：确认 `functions/dailyPush/font.ttf` 存在且为可渲染中文的字体文件。
