@@ -19,6 +19,7 @@
 | 9 | 修复：进入后台后返回前台仍显示全班请假标记 | 隐私 Bug 修复 | 前端 |
 | 10 | 提交时间窗口改为每天 06:00–17:30，夜间停止提交 | 业务规则 | 前端 + submit 云函数 |
 | 11 | 定时推送由 17:35 改为 17:32 | 配置 | 云端定时触发器 |
+| 12 | 开始时刻与截止时刻均改为班长后台可配置（默认 06:00 / 17:30） | 配置/架构 | 数据库 + 两个云函数 + 前端 |
 
 ---
 
@@ -89,6 +90,19 @@
 - **实现**：删除旧定时器 `daily1735`，新建 `daily1732`，7 段 cron 为 `0 32 17 * * * *`（每天 17:32:00，上海时区）。
 - **说明**：推送仍取当天 `leaves` 数据出图（请假名单 + 未请假名单两条）；`dailyPush` 云函数代码仅同步了注释，逻辑不变。
 
+### 12. 开始/截止时刻改为后台可配置
+- **背景**：第 10 项改造后，开始时刻 `06:00` 仍硬编码在前端与 `submit` 云函数中，只有截止时刻 `deadline` 可在后台修改。班长希望能同时设置开始时刻。
+- **改动**：
+  - `app_config` 新增 `open_time` 列（`TEXT NOT NULL DEFAULT '06:00'`），`config_public` 视图同步暴露，前端匿名可读当前开放时刻。
+  - 班长后台「设置」页新增「开始提交时刻」，与「截止提交时刻」并列；保存时校验 HH:MM 格式且开始须早于截止。
+  - 前端 `isSubmitOpen()`、日期卡片与所有提示文案改用 `CFG.openTime`；`submit` 云函数改为从 `app_config.open_time` 读取，`admin` 云函数的 `mapConfig`/`setConfig` 增加 `openTime` 透传。
+  - **日期逻辑不变**：`target` 永远是提交当天，随日期自动更新，无需手动改日期。
+- **默认值**：开始 `06:00`、截止 `17:30`（部署时保持线上现值不变）。
+- **配套文件**：
+  - `cloudbase/migrations/20261201170500_open_time.sql`（线上迁移执行记录）
+  - `db/migration_004_open_time.sql`（开源可复现迁移）
+  - `db/schema.sql` 已同步新列与视图。
+
 ---
 
 ## 三、部署与配置要点
@@ -96,7 +110,8 @@
 - 线上环境：CloudBase（`ap-shanghai`）。本次改动涉及 `index.html`、`config.js` 静态文件，以及 `submit`、`dailyPush` 云函数重新部署；定时触发器在云端单独配置（非本地文件）。
 - 静态文件需**逐个单独部署**（一次性传多个文件会被 CLI 误解析为源/目标路径）。
 - 隐私相关配置：`config.js`、`cloudbaserc.json`、`tools/config.json` 均已 gitignore，真实环境 ID、公钥、服务端密钥、名单/学号不进公开仓库。
-- 迁移文件：`db/migration_003_leaves_privacy.sql` 供已有环境升级；全新环境执行 `db/schema.sql` 即可（已按新隔离方案初始化）。
+- 迁移文件：`db/migration_003_leaves_privacy.sql`（隐私隔离）、`db/migration_004_open_time.sql`（开放时刻可配）供已有环境升级；全新环境执行 `db/schema.sql` 即可（已按新方案初始化）。
+- 本次（第 12 项）涉及 `index.html` 静态文件与 `submit`/`admin` 云函数重新部署；线上数据库已执行加列 + 重建 `config_public` 视图，默认值 06:00 / 17:30。
 
 ---
 
@@ -105,3 +120,4 @@
 - 前端三段内联脚本、云函数、`config.js` 语法检查均通过。
 - 线上文件确认包含新逻辑；匿名角色已无 `leaves` 读取权限（实测 `has_table_privilege('anon','leaves','SELECT') = false`）。
 - `mine` 动作按设备返回记录、短理由提交被服务端拦截（写库前）、请假码清空状态均已实测确认。
+- 第 12 项：`admin list` 实测返回 `openTime:"06:00"`、`deadline:"17:30"`；`setConfig` 写入 `openTime` 回读一致；线上 `index.html` 已含 `setOpenTime` 输入框；云函数语法与前端脚本语法检查通过。

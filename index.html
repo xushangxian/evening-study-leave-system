@@ -277,7 +277,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
     <h1 class="hero-date" id="dcMain">11月30日 · 周一</h1>
     <p class="hero-sub" id="dcSub"></p>
     <div class="hero-foot">
-      <span class="hero-deadline" id="dcStamp">17:30 截止</span>
+      <span class="hero-deadline" id="dcStamp">加载中…</span>
       <span class="hero-meta" id="dcFoot"></span>
     </div>
   </section>
@@ -389,9 +389,11 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
     <h3>设置</h3>
     <div class="field"><label for="setClass">班级名</label><input id="setClass"></div>
     <div class="field"><label for="setSlots">时段选项（每行一个）</label><textarea id="setSlots" rows="3"></textarea></div>
-    <div class="field"><label for="setDeadline">截止 / 换日时刻（HH:MM）</label><input id="setDeadline" placeholder="17:30"></div>
+    <div class="field"><label for="setOpenTime">开始提交时刻（HH:MM）</label><input id="setOpenTime" placeholder="06:00"></div>
+    <div class="field"><label for="setDeadline">截止提交时刻（HH:MM）</label><input id="setDeadline" placeholder="17:30"></div>
+    <p class="panel-note" style="margin:4px 0 12px">每天在「开始时刻」至「截止时刻」之间可提交；截止后次日自动重新开放。日期始终为当天，无需手动修改。</p>
 
-    <label style="display:block;font-size:11px;letter-spacing:.2em;color:var(--color-light-grey);margin:24px 0 8px">每日推送渠道（17:35）</label>
+    <label style="display:block;font-size:11px;letter-spacing:.2em;color:var(--color-light-grey);margin:24px 0 8px">每日推送渠道</label>
     <div class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="chWecom" style="width:auto"><label for="chWecom" style="margin:0">企业微信群机器人</label></div>
     <div class="field"><input id="setWecomHook" placeholder="企业微信 Webhook 地址"></div>
     <div class="field" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="chDingtalk" style="width:auto"><label for="chDingtalk" style="margin:0">钉钉群机器人</label></div>
@@ -464,7 +466,7 @@ function getDeviceId(){
     return v;
   }catch(e){ return ''; }
 }
-const CFG_DEFAULT={className:'示例班级',slots:['18:00-19:35','自选时段'],deadline:'17:30',pushToken:'',channels:{wecom:false,dingtalk:true,qq:false},wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',dingtalkSecretSet:false,qqAppid:'',qqAppsecret:'',qqAppsecretSet:false,qqGroupOpenid:''};
+const CFG_DEFAULT={className:'示例班级',slots:['18:00-19:35','自选时段'],openTime:'06:00',deadline:'17:30',pushToken:'',channels:{wecom:false,dingtalk:true,qq:false},wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',dingtalkSecretSet:false,qqAppid:'',qqAppsecret:'',qqAppsecretSet:false,qqGroupOpenid:''};
 /* 显示层：去掉历史数据里的「全程」前缀，只保留时间段 */
 function slotText(s){return String(s==null?'':s).replace(/^全程\s*/,'');}
 
@@ -502,8 +504,8 @@ let ROSTER=[];
 let LEAVES={};
 let PWD=sessionStorage.getItem(LS_P+'pwd')||'';
 
-function mapCfg(r){return {className:r.class_name,slots:r.slots,deadline:r.deadline,pushToken:r.push_token||'',channels:r.channels||CFG_DEFAULT.channels,wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',qqAppid:'',qqAppsecret:'',qqGroupOpenid:''};}
-function cfgFromAdmin(c){return {className:c.className,slots:c.slots,deadline:c.deadline,pushToken:c.pushToken||'',channels:c.channels||CFG_DEFAULT.channels,wecomWebhook:c.wecomWebhook||'',dingtalkWebhook:c.dingtalkWebhook||'',dingtalkSecret:'',dingtalkSecretSet:!!c.dingtalkSecretSet,qqAppid:c.qqAppid||'',qqAppsecret:'',qqAppsecretSet:!!c.qqAppsecretSet,qqGroupOpenid:c.qqGroupOpenid||''};}
+function mapCfg(r){return {className:r.class_name,slots:r.slots,openTime:r.open_time||'06:00',deadline:r.deadline,pushToken:r.push_token||'',channels:r.channels||CFG_DEFAULT.channels,wecomWebhook:'',dingtalkWebhook:'',dingtalkSecret:'',qqAppid:'',qqAppsecret:'',qqGroupOpenid:''};}
+function cfgFromAdmin(c){return {className:c.className,slots:c.slots,openTime:c.openTime||'06:00',deadline:c.deadline,pushToken:c.pushToken||'',channels:c.channels||CFG_DEFAULT.channels,wecomWebhook:c.wecomWebhook||'',dingtalkWebhook:c.dingtalkWebhook||'',dingtalkSecret:'',dingtalkSecretSet:!!c.dingtalkSecretSet,qqAppid:c.qqAppid||'',qqAppsecret:'',qqAppsecretSet:!!c.qqAppsecretSet,qqGroupOpenid:c.qqGroupOpenid||''};}
 function mapLeave(r){return {_id:(r.id!=null?r.id:r._id),date:(r.leave_date||r.date),name:r.name,slot:r.slot,reason:r.reason,createdAt:(r.created_at||r.createdAt),updatedAt:(r.updated_at||r.updatedAt),deviceId:(r.device_id!=null?r.device_id:'')};}
 function chk(r){if(r&&r.error)throw new Error(r.error.message||String(r.error));return r;}
 function callFn(name,data){return app.callFunction({name:name,data:data}).then(function(r){return r.result||r.data||r;});}
@@ -538,9 +540,9 @@ function loadAdminLeaves(date){
 function getRoster(){return ROSTER.slice().sort(function(a,b){return a.order-b.order;});}
 function leavesOf(date){return (LEAVES[date]||[]).slice().sort(function(a,b){return String(a.createdAt)<String(b.createdAt)?-1:1;});}
 
-/* 业务规则：每天 06:00—17:30 开放提交；17:30 后停止，次日 06:00 重新开放。 */
-const OPEN_TIME='06:00';
-function isSubmitOpen(){const m=nowMin();return m>=toMin(OPEN_TIME)&&m<toMin(CFG.deadline);}
+/* 业务规则：每天 openTime（默认 06:00）— deadline（默认 17:30）开放提交，两个时刻均由班长在后台设置；
+   截止后停止提交，次日 openTime 重新开放。日期不切换，target 永远是提交当天。 */
+function isSubmitOpen(){const m=nowMin();return m>=toMin(CFG.openTime)&&m<toMin(CFG.deadline);}
 function targetDate(){return ymdStr();}
 function isLocked(date){const t=ymdStr();if(date>t)return false;if(date<t)return true;if(S.simulateClosed)return true;return !isSubmitOpen();}
 
@@ -606,9 +608,9 @@ function renderDateCard(){
   $('dcMain').textContent=mdText(d)+' · '+weekday(d);
   const open=isSubmitOpen()&&!S.simulateClosed;
   $('dcSub').textContent=open
-    ?'每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放提交'
-    :'当前非提交时段 · 每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放';
-  $('dcStamp').textContent=OPEN_TIME+'—'+CFG.deadline+' 开放';
+    ?'每天 '+CFG.openTime+'—'+CFG.deadline+' 开放提交'
+    :'当前非提交时段 · 每天 '+CFG.openTime+'—'+CFG.deadline+' 开放';
+  $('dcStamp').textContent=CFG.openTime+'—'+CFG.deadline+' 开放';
   $('dcFoot').textContent='晚自习 · '+CFG.slots.map(slotText).join(' / ')+'　一人一天一条，重复提交即覆盖';
 }
 
@@ -695,7 +697,7 @@ function renderSubmitBar(){
     btn.textContent=S.recordId?'保存修改':'提交请假';
     btn.classList.remove('done');btn.disabled=closed;
     if(closed){
-      fb.hidden=false;$('feedbackText').textContent='当前非提交时段，每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放';
+      fb.hidden=false;$('feedbackText').textContent='当前非提交时段，每天 '+CFG.openTime+'—'+CFG.deadline+' 开放';
       rv.hidden=true;
     }else if(S.recordId){
       fb.hidden=false;$('feedbackText').textContent='修改中，点「保存修改」完成';
@@ -707,7 +709,7 @@ function renderSubmitBar(){
 }
 function doSubmit(){
   const btn=$('submitBtn');
-  if(!isSubmitOpen()||S.simulateClosed){toast('当前非提交时段，每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放');return;}
+  if(!isSubmitOpen()||S.simulateClosed){toast('当前非提交时段，每天 '+CFG.openTime+'—'+CFG.deadline+' 开放');return;}
   if(S.locked&&S.recordId){S.locked=false;renderSubmitBar();renderNames();return;}
   if(!S.name){toast('请先点选姓名');return;}
   if(!S.slotKey){toast('请选择请假时段');return;}
@@ -894,6 +896,7 @@ function editRow(r){
 function renderSettings(){
   $('setClass').value=CFG.className;
   $('setSlots').value=CFG.slots.join('\n');
+  $('setOpenTime').value=CFG.openTime||'06:00';
   $('setDeadline').value=CFG.deadline;
   var ch=CFG.channels||CFG_DEFAULT.channels;
   $('chWecom').checked=!!ch.wecom; $('chDingtalk').checked=!!ch.dingtalk; $('chQq').checked=!!ch.qq;
@@ -1215,6 +1218,7 @@ function boot(){
     const names=readRosterEditNames();
     const cp={className:$('setClass').value.trim()||CFG.className,
       slots:$('setSlots').value.split('\n').map(function(s){return s.trim();}).filter(Boolean),
+      openTime:$('setOpenTime').value.trim(),
       deadline:$('setDeadline').value.trim(),
       channels:{wecom:$('chWecom').checked,dingtalk:$('chDingtalk').checked,qq:$('chQq').checked},
       wecomWebhook:$('setWecomHook').value.trim(),
@@ -1225,7 +1229,9 @@ function boot(){
     var qqSec=$('setQqAppsecret').value.trim(); if(qqSec)cp.qqAppsecret=qqSec;
     if(cp.channels.dingtalk&&!cp.dingtalkWebhook){toast('已开启钉钉，请填钉钉 Webhook');return;}
     if(cp.channels.qq&&(!cp.qqAppid||(!qqSec&&!CFG.qqAppsecretSet))){toast('已开启 QQ，请填 AppID 和 AppSecret');return;}
+    if(!/^\d{1,2}:\d{2}$/.test(cp.openTime)){toast('开始时刻格式应为 HH:MM');return;}
     if(!/^\d{1,2}:\d{2}$/.test(cp.deadline)){toast('截止时刻格式应为 HH:MM');return;}
+    if(toMin(cp.openTime)>=toMin(cp.deadline)){toast('开始时刻必须早于截止时刻');return;}
     const np=$('setPass').value.trim();
     if(np){if(np.length<4){toast('口令至少 4 位');return;}cp.newPassword=np;}
     callFn('admin',{password:PWD,action:'setConfig',configPatch:cp})

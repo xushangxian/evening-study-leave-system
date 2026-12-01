@@ -8,8 +8,9 @@
 
 ## 功能特性
 
-- **学生填写页**：选姓名（班级名单点选）、选请假时段、填原因，一人一天一条，重复提交自动覆盖，截止时刻后自动切换为次日。
-- **班长后台**：口令登录、按日期查看/编辑/删除请假记录、查看报告、在线修改班级名/时段/截止时刻/名单。
+- **学生填写页**：选姓名（班级名单点选）、选请假时段、填原因，一人一天一条，重复提交自动覆盖；提交日期始终为当天，随日期自动更新，不切换为次日。
+- **提交时间窗**：每天在「开始时刻」（默认 `06:00`）至「截止时刻」（默认 `17:30`）之间可提交；截止后停止，次日开始时刻自动重新开放。两个时刻均由班长在后台「设置」页修改（HH:MM）。
+- **班长后台**：口令登录、按日期查看/编辑/删除请假记录、查看报告、在线修改班级名/时段/开始时刻/截止时刻/名单。
 - **请假名单图片导出**：服务端用 canvas 渲染灰极简风格名单 PNG，中文正常、无署名。
 - **未请假名单（出勤名单）**：自动用全班名单减去当日请假人生成「未请假名单」，支持在后台导出 PNG、在报告页切换查看；每日定时推送时一并推送到钉钉（第二条消息）。
 - **每日定时推送**：默认每天 17:35 生成当天【请假名单】+【未请假名单】两张图并推送到群机器人（默认钉钉，可选企业微信 / QQ）。
@@ -211,7 +212,8 @@ present-2026-11-29-9c728102.png
 | `key` | TEXT PK | 固定为 `main` |
 | `class_name` | TEXT | 班级名称 |
 | `slots` | JSONB | 可选请假时段数组 |
-| `deadline` | TEXT | 每日截止时刻（如 `17:30`） |
+| `open_time` | TEXT | 每日开始提交时刻（如 `06:00`，后台可改） |
+| `deadline` | TEXT | 每日截止提交时刻（如 `17:30`，后台可改） |
 | `pass_salt` | TEXT | 口令盐 |
 | `admin_pass_hash` | TEXT | 口令哈希 `sha256(pass_salt + 明文)` |
 | `channels` | JSONB | 推送渠道开关 `{wecom,dingtalk,qq}` |
@@ -221,7 +223,7 @@ present-2026-11-29-9c728102.png
 
 ### 公开视图与安全
 
-- **`config_public` 视图**：只暴露 `key / class_name / slots / deadline`，前端匿名只读此视图；口令哈希、Webhook、Secret 等物理密钥字段不在视图内，杜绝泄露。
+- **`config_public` 视图**：只暴露 `key / class_name / slots / deadline / open_time`，前端匿名只读此视图；口令哈希、Webhook、Secret 等物理密钥字段不在视图内，杜绝泄露。
 - **`roster_public` 视图**：只暴露 `id / name / sort_order`。`roster` 基表含 `student_id`（学号），**不对匿名开放**——因为请假码初始值是学号后四位，学号若匿名可读等于请假码泄露。前端读名单一律走此视图。
 - **行级安全（RLS）**：四张表均开启 RLS；匿名角色（`anon`）仅被授予 `config_public`、`roster_public` 两个视图的 SELECT；`leaves`、`app_config`、`student_pins`、`roster` 基表**均不对匿名开放**；所有写操作统一走云函数（服务端权限），不对前端开放。
 - **请假明细隔离（前台看不到谁请假）**：`leaves` 已收回匿名 SELECT。填写页只经 `submit` 云函数 `action=mine` 按设备标识读取**本设备自己那一条**（同设备重开可见自己请假）；班长后台经 `admin` 云函数（口令）读全部；定时推送云函数以服务端权限读全部。前台人数统计只取服务端返回的纯数字 `count`，不含任何姓名/原因。报告页（`?date=`）也需班长口令才能出图。
@@ -385,9 +387,9 @@ node tools/roster.js class "示例班级"       # 修改班级名称
 |---|---|
 | `roster(id, name, sort_order)` | 班级名单 |
 | `leaves(id, leave_date, name, slot, reason, created_at, updated_at)` | 请假记录，`UNIQUE(leave_date,name)` |
-| `app_config(key, class_name, slots, deadline, pass_salt, admin_pass_hash, push_token, channels, wecom_webhook, dingtalk_webhook, dingtalk_secret, qq_appid, qq_appsecret, qq_group_openid)` | 全局配置（密钥字段只存服务端） |
+| `app_config(key, class_name, slots, open_time, deadline, pass_salt, admin_pass_hash, push_token, channels, wecom_webhook, dingtalk_webhook, dingtalk_secret, qq_appid, qq_appsecret, qq_group_openid)` | 全局配置（密钥字段只存服务端） |
 
-`config_public` 视图只暴露 `key / class_name / slots / deadline`，前端匿名读取，密钥字段不会泄露。
+`config_public` 视图只暴露 `key / class_name / slots / deadline / open_time`，前端匿名读取，密钥字段不会泄露。
 
 ---
 

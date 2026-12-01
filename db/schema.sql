@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS app_config (
   deadline         TEXT NOT NULL,
   pass_salt        TEXT NOT NULL,
   admin_pass_hash  TEXT NOT NULL,
+  open_time        TEXT NOT NULL DEFAULT '06:00',
   push_token       TEXT NOT NULL DEFAULT '',
   channels         JSONB DEFAULT '{"wecom":false,"dingtalk":true,"qq":false}'::jsonb,
   wecom_webhook    TEXT DEFAULT '',
@@ -79,7 +80,7 @@ DROP POLICY IF EXISTS anon_read_roster ON roster;
 -- ---------- 3.1 匿名可读视图 ----------
 -- config_public：配置白名单；roster_public：名单白名单（无学号）
 CREATE OR REPLACE VIEW config_public AS
-  SELECT key, class_name, slots, deadline
+  SELECT key, class_name, slots, deadline, open_time
   FROM app_config;
 
 CREATE OR REPLACE VIEW roster_public AS
@@ -94,12 +95,13 @@ GRANT SELECT ON roster_public TO anon;
 --   pass_salt       = 'demo-salt-2026'
 --   admin_pass_hash = 867d52f2a3bb34fdd556573f6ab427f6d662a1f6ef1a7703a7de6085f6a68902
 -- 修改口令可用 tools/roster.js 或后台设置页。
-INSERT INTO app_config (key, class_name, slots, deadline, pass_salt, admin_pass_hash, channels)
+INSERT INTO app_config (key, class_name, slots, deadline, open_time, pass_salt, admin_pass_hash, channels)
 VALUES (
   'main',
   '示例班级',
   '["18:00-19:30","自选时段"]'::jsonb,
   '17:30',
+  '06:00',
   'demo-salt-2026',
   '867d52f2a3bb34fdd556573f6ab427f6d662a1f6ef1a7703a7de6085f6a68902',
   '{"wecom":false,"dingtalk":true,"qq":false}'::jsonb

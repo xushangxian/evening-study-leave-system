@@ -16,6 +16,7 @@ function hashPass(salt, password) {
 function mapConfig(row) {
   return {
     key: row.key, className: row.class_name, slots: row.slots, deadline: row.deadline,
+    openTime: row.open_time || "06:00",
     passSalt: row.pass_salt, adminPassHash: row.admin_pass_hash, pushToken: row.push_token,
     channels: row.channels || { wecom: true, dingtalk: false, qq: false },
     wecomWebhook: row.wecom_webhook || "",
@@ -104,6 +105,7 @@ exports.main = async (event) => {
       const update = {};
       if (configPatch.className !== undefined) update.class_name = String(configPatch.className).slice(0, 100);
       if (configPatch.deadline !== undefined) update.deadline = String(configPatch.deadline).slice(0, 5);
+      if (configPatch.openTime !== undefined) update.open_time = String(configPatch.openTime).slice(0, 5);
       if (configPatch.pushToken !== undefined) update.push_token = String(configPatch.pushToken).slice(0, 500);
       if (configPatch.wecomWebhook !== undefined) update.wecom_webhook = String(configPatch.wecomWebhook).slice(0, 500);
       if (configPatch.dingtalkWebhook !== undefined) update.dingtalk_webhook = String(configPatch.dingtalkWebhook).slice(0, 500);
