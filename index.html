@@ -356,7 +356,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
 
   <div class="btn-row" style="margin-top:32px">
     <button class="btn-line" id="dToday">回到应报日</button>
-    <button class="btn-line" id="dSimulate">模拟换日</button>
+    <button class="btn-line" id="dSimulate">模拟关闭时段</button>
     <button class="btn-line" id="dSettings">设置</button>
     <button class="btn-line" id="dLogout">退出</button>
   </div>
@@ -538,9 +538,11 @@ function loadAdminLeaves(date){
 function getRoster(){return ROSTER.slice().sort(function(a,b){return a.order-b.order;});}
 function leavesOf(date){return (LEAVES[date]||[]).slice().sort(function(a,b){return String(a.createdAt)<String(b.createdAt)?-1:1;});}
 
-/* 业务规则 */
-function targetDate(){return nowMin()>=toMin(CFG.deadline)?addDays(ymdStr(),1):ymdStr();}
-function isLocked(date){const t=ymdStr();if(date>t)return false;if(date<t)return true;return nowMin()>=toMin(CFG.deadline);}
+/* 业务规则：每天 06:00—17:30 开放提交；17:30 后停止，次日 06:00 重新开放。 */
+const OPEN_TIME='06:00';
+function isSubmitOpen(){const m=nowMin();return m>=toMin(OPEN_TIME)&&m<toMin(CFG.deadline);}
+function targetDate(){return ymdStr();}
+function isLocked(date){const t=ymdStr();if(date>t)return false;if(date<t)return true;if(S.simulateClosed)return true;return !isSubmitOpen();}
 
 /* ============================================================
    3. 工具
@@ -595,18 +597,18 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateNext:false,pinNames:[],pins:{},students:[]};
-function effectiveTarget(){const base=targetDate();return S.simulateNext?addDays(base,1):base;}
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateClosed:false,pinNames:[],pins:{},students:[]};
+function effectiveTarget(){return targetDate();}
 
 function renderDateCard(){
   const d=effectiveTarget();
-  const isToday=(d===ymdStr());
-  $('dcWhen').textContent=isToday?'今天':'明天';
+  $('dcWhen').textContent='今天';
   $('dcMain').textContent=mdText(d)+' · '+weekday(d);
-  $('dcSub').textContent=isToday
-    ?CFG.deadline+' 后自动切换为明日'
-    :'今日 '+CFG.deadline+' 已截止，现在填写明日请假';
-  $('dcStamp').textContent=CFG.deadline+' 截止';
+  const open=isSubmitOpen()&&!S.simulateClosed;
+  $('dcSub').textContent=open
+    ?'每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放提交'
+    :'当前非提交时段 · 每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放';
+  $('dcStamp').textContent=OPEN_TIME+'—'+CFG.deadline+' 开放';
   $('dcFoot').textContent='晚自习 · '+CFG.slots.map(slotText).join(' / ')+'　一人一天一条，重复提交即覆盖';
 }
 
@@ -682,17 +684,20 @@ function reasonChips(){return [].slice.call(document.querySelectorAll('#reasonCh
 function renderSubmitBar(){
   const btn=$('submitBtn'),fb=$('feedback'),rv=$('revokeBtn');
   const d=effectiveTarget();
+  const closed=!isSubmitOpen()||S.simulateClosed;
   if(S.recordId&&S.locked){
-    btn.textContent='已提交 · 点此修改';btn.classList.add('done');btn.disabled=false;
-    fb.hidden=false;$('feedbackText').textContent='已记录你的请假';
+    btn.textContent='已提交 · 点此修改';btn.classList.add('done');btn.disabled=closed;
+    fb.hidden=false;$('feedbackText').textContent=closed?'当前非提交时段，已暂停修改':'已记录你的请假';
     rv.hidden=false;
-    const locked=isLocked(d);
-    rv.textContent=locked?'已截止 · 自行修改 / 撤销已锁定':'撤销本次请假';
-    rv.disabled=locked;
+    rv.textContent=closed?'非提交时段 · 暂停撤销':'撤销本次请假';
+    rv.disabled=closed;
   }else{
     btn.textContent=S.recordId?'保存修改':'提交请假';
-    btn.classList.remove('done');btn.disabled=false;
-    if(S.recordId){
+    btn.classList.remove('done');btn.disabled=closed;
+    if(closed){
+      fb.hidden=false;$('feedbackText').textContent='当前非提交时段，每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放';
+      rv.hidden=true;
+    }else if(S.recordId){
       fb.hidden=false;$('feedbackText').textContent='修改中，点「保存修改」完成';
       rv.hidden=false;rv.disabled=false;rv.textContent='撤销本次请假';
     }else{
@@ -702,6 +707,7 @@ function renderSubmitBar(){
 }
 function doSubmit(){
   const btn=$('submitBtn');
+  if(!isSubmitOpen()||S.simulateClosed){toast('当前非提交时段，每天 '+OPEN_TIME+'—'+CFG.deadline+' 开放');return;}
   if(S.locked&&S.recordId){S.locked=false;renderSubmitBar();renderNames();return;}
   if(!S.name){toast('请先点选姓名');return;}
   if(!S.slotKey){toast('请选择请假时段');return;}
@@ -730,7 +736,7 @@ function doSubmit(){
         if(r.pinRequired){$('pinInput').value='';$('pinInput').focus();}
         throw new Error(r.error||'提交失败');
       }
-      S.simulateNext=false;
+      S.simulateClosed=false;
       return loadMyLeaves(date);
     })
     .then(function(){
@@ -1098,7 +1104,7 @@ function showView(v){
    否则前台姓名网格会残留显示他人请假状态。同时清空口令与后台状态。 */
 function backToForm(){
   sessionStorage.removeItem(LS_P+'pwd');PWD='';
-  S.adminDate='';S.simulateNext=false;
+  S.adminDate='';S.simulateClosed=false;
   LEAVES={};
   showView('form');
   return loadMyLeaves(effectiveTarget()).catch(function(){}).then(function(){
@@ -1178,12 +1184,12 @@ function boot(){
   $('dPrev').onclick=function(){S.adminDate=addDays(S.adminDate,-1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
   $('dNext').onclick=function(){S.adminDate=addDays(S.adminDate,1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
   $('dToday').onclick=function(){
-    S.adminDate=effectiveTarget();S.simulateNext=false;
+    S.adminDate=effectiveTarget();S.simulateClosed=false;
     loadAdminLeaves(S.adminDate).then(function(){renderDateCard();renderNames();renderSlots();renderSubmitBar();renderAdmin();});
   };
   $('dSimulate').onclick=function(){
-    S.simulateNext=!S.simulateNext;
-    toast(S.simulateNext?'已模拟：17:30 之后（填明日）':'已恢复真实时间');
+    S.simulateClosed=!S.simulateClosed;
+    toast(S.simulateClosed?'已模拟：非提交时段（已锁定）':'已恢复真实时间');
     renderDateCard();renderNames();renderSlots();renderSubmitBar();
     S.adminDate=effectiveTarget();loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});
   };

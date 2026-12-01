@@ -10,6 +10,7 @@ function shanghai() {
   const d = new Date(Date.now() + 8 * 3600 * 1000);
   return { date: d.toISOString().slice(0, 10), time: d.toISOString().slice(11, 16) };
 }
+const OPEN_TIME = "06:00"; // 每天开放提交的时刻（17:30 截止，次日 06:00 重新开放）
 function nextDate(date) {
   return new Date(Date.parse(date + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
 }
@@ -89,9 +90,15 @@ exports.main = async (event) => {
     }
 
     const cfg = check(await db.from("app_config").select("*").eq("key", "main"))[0] || { deadline: "17:30" };
-    const target = info.time < cfg.deadline ? info.date : nextDate(info.date);
+    // 提交窗口：每天 OPEN_TIME(06:00) 至 deadline(17:30) 开放；
+    // 17:30 之后停止提交，次日 06:00 才重新开放。target 永远是当天，不再自动切到次日。
+    const target = info.date;
+    const inWindow = info.time >= OPEN_TIME && info.time < cfg.deadline;
+    if (!inWindow) {
+      return { ok: false, error: "当前非提交时段，每天 " + OPEN_TIME + "—" + cfg.deadline + " 开放提交", target };
+    }
 
-    if (date !== target) return { ok: false, error: "只能提交当前应报日期（" + target + "）", target };
+    if (date !== target) return { ok: false, error: "只能提交当天（" + target + "）的请假", target };
     if (typeof name !== "string" || !name.trim()) return { ok: false, error: "请选择姓名" };
     const cleanName = name.trim();
 

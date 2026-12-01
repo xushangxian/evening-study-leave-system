@@ -267,7 +267,7 @@ exports.main = async (event) => {
     const className = cfgRow.class_name || "班级";
     const channels = cfgRow.channels || { wecom: true, dingtalk: false, qq: false };
 
-    // 应报日：以服务器上海时间为准（17:35 触发时为当天截止名单）
+    // 应报日：以服务器上海时间为准（17:32 触发时为当天截止名单）
     const p = shParts();
     const today = p.y + "-" + pad(p.m) + "-" + pad(p.d);
 
