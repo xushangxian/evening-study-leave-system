@@ -35,7 +35,7 @@ function mapRow(row) {
 
 exports.main = async (event) => {
   try {
-    const { password, action, date, id, patch, names, configPatch, name, pin } = event || {};
+    const { password, action, date, id, patch, names, configPatch, name, pin, slot, reason } = event || {};
     const cfgRow = check(await db.from("app_config").select("*").eq("key", "main"))[0];
     if (!cfgRow) return { ok: false, error: "配置未初始化" };
     const config = mapConfig(cfgRow);
@@ -84,6 +84,48 @@ exports.main = async (event) => {
     if (action === "all") {
       const rows = check(await db.from("leaves").select("*"));
       return { ok: true, rows: rows.map(mapRow) };
+    }
+    // 班长代填：手动补录一条请假，不受提交窗口/请假码/设备限额限制（口令已校验）。
+    // 姓名须在班级名单中；同日同人已有记录则覆盖（与前台重复提交覆盖一致）。
+    // device_id 留空标记为"班长代填"，不参与同设备多条的异常统计。
+    if (action === "add") {
+      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "缺少有效的请假日期" };
+      if (typeof name !== "string" || !name.trim()) return { ok: false, error: "请选择姓名" };
+      const cleanName = name.trim();
+      const roster = check(await db.from("roster").select("id").eq("name", cleanName));
+      if (!roster.length) return { ok: false, error: "姓名不在班级名单中" };
+      if (typeof slot !== "string" || !slot.trim() || slot.length > 100) return { ok: false, error: "请填写请假时段" };
+      if (typeof reason !== "string" || reason.length > 500) return { ok: false, error: "原因不能超过 500 字" };
+      const r = reason.trim();
+      if (!r) return { ok: false, error: "请填写请假原因" };
+      // 与前台一致：去掉"生病：/有事：/其他："标签后，去空白至少 10 字
+      const TAGS = ["生病", "有事", "其他"];
+      let body = r;
+      for (const t of TAGS) {
+        for (const sep of ["：", ":"]) {
+          const pre = t + sep;
+          if (r === pre || r.indexOf(pre) === 0) { body = r.slice(pre.length).trim(); break; }
+        }
+        if (body !== r) break;
+      }
+      if (!body) return { ok: false, error: "请在标签后补充具体原因" };
+      if (body.replace(/\s/g, "").length < 10) return { ok: false, error: "请假原因至少 10 个字，请写清楚具体情况" };
+
+      const now = new Date().toISOString();
+      const existing = check(await db.from("leaves").select("id").eq("leave_date", date).eq("name", cleanName));
+      const payload = {
+        leave_date: date, name: cleanName, slot: slot.trim(), reason: r,
+        device_id: "", updated_at: now
+      };
+      let overwritten = false;
+      if (existing.length) {
+        check(await db.from("leaves").update(payload).eq("id", existing[0].id));
+        overwritten = true;
+      } else {
+        payload.created_at = now;
+        check(await db.from("leaves").insert(payload));
+      }
+      return { ok: true, action: "add", date, name: cleanName, overwritten };
     }
     if (action === "update") {
       if (!id || !patch || typeof patch !== "object") return { ok: false, error: "参数不完整" };

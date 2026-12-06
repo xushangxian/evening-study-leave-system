@@ -202,7 +202,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
 
 .field{margin-bottom:var(--sp-24)}
 .field label{display:block;font-size:var(--text-label);font-weight:var(--w-medium);letter-spacing:.2em;text-transform:uppercase;color:var(--color-light-grey);margin-bottom:var(--sp-8)}
-.field input,.field textarea{width:100%;min-height:52px;padding:14px 16px;border:1px solid var(--color-border-grey);
+.field input,.field textarea,.field select{width:100%;min-height:52px;padding:14px 16px;border:1px solid var(--color-border-grey);
   border-radius:var(--r);background:var(--surface-panel);font-size:var(--text-body)}
 .roster-edit{max-height:320px;overflow:auto;background:var(--surface-panel);border:1px solid var(--color-border-grey);border-radius:var(--r);padding:12px}
 .re-item{display:flex;gap:10px;align-items:center;margin-bottom:10px}
@@ -355,6 +355,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
   </div>
 
   <div class="btn-row" style="margin-top:32px">
+    <button class="btn-line main" id="dAddLeave">+ 添加请假</button>
     <button class="btn-line" id="dToday">回到应报日</button>
     <button class="btn-line" id="dSimulate">模拟关闭时段</button>
     <button class="btn-line" id="dSettings">设置</button>
@@ -802,6 +803,8 @@ function renderAdmin(){
       const dup=devCount[r.deviceId]>1;
       const dt=el('div','a-time'+(dup?' danger':''),'设备 '+(r.deviceId||'').slice(0,8)+(dup?' · 同设备多条':''));
       body.appendChild(dt);
+    }else{
+      body.appendChild(el('div','a-time','班长代填'));
     }
     row.appendChild(body);
     const ops=el('div','a-ops');
@@ -869,6 +872,67 @@ function renderPins(){
     ops.appendChild(bSet);ops.appendChild(bClr);row.appendChild(ops);
     box.appendChild(row);
   });
+}
+/* 班长代填：手动补录一条请假记录（不受提交窗口/请假码限制） */
+function addLeaveDialog(){
+  const d=S.adminDate||effectiveTarget();
+  const students=(S.students||[]).slice();
+  if(!students.length){toast('名单为空，请先在设置页保存名单');return;}
+  const host=$('overlayHost');host.innerHTML='';
+  const m=el('div','modal'),box=el('div','modal-box');
+  box.appendChild(el('h3',null,'添加请假 · '+mdText(d)+' '+weekday(d)));
+  box.appendChild(el('p',null,'班长代填，写入所选日期的请假名单；同日同人已有记录将被覆盖。'));
+
+  const sel=el('select');sel.setAttribute('aria-label','姓名');
+  const ph=el('option','','请选择姓名');ph.value='';sel.appendChild(ph);
+  students.forEach(function(st){
+    const o=el('option','',st.name+(st.studentId?' · '+st.studentId:''));o.value=st.name;sel.appendChild(o);
+  });
+  const fName=el('div','field');fName.appendChild(el('label',null,'姓名'));fName.appendChild(sel);
+  box.appendChild(fName);
+
+  const inpSlot=el('input');inpSlot.setAttribute('aria-label','时段');
+  inpSlot.placeholder='时段，如 18:00-19:35';
+  const fSlot=el('div','field');fSlot.appendChild(el('label',null,'请假时段'));fSlot.appendChild(inpSlot);
+  box.appendChild(fSlot);
+  const quick=el('div','chips');
+  (CFG.slots||[]).forEach(function(s){
+    const b=el('button','chip',slotText(s));b.type='button';
+    b.onclick=function(){inpSlot.value=s;};quick.appendChild(b);
+  });
+  box.appendChild(quick);
+
+  const ta=el('textarea');ta.rows=3;ta.placeholder='生病：发烧 38 度，需在寝室休息一天';ta.setAttribute('aria-label','原因');
+  const fReason=el('div','field');fReason.appendChild(el('label',null,'请假原因（至少 10 字）'));fReason.appendChild(ta);
+  box.appendChild(fReason);
+
+  const row=el('div','btn-row');
+  const ok=el('button','btn-line main','添加');
+  const cancel=el('button','btn-line','取消');
+  ok.onclick=function(){
+    const name=sel.value.trim();
+    const slot=inpSlot.value.trim();
+    const reason=ta.value.trim();
+    if(!name){toast('请选择姓名');return;}
+    if(!slot){toast('请填写请假时段');return;}
+    if(!reason){toast('请填写请假原因');return;}
+    // 与前台一致：去标签后至少 10 字
+    let body=reason;
+    ['生病','有事','其他'].forEach(function(t){['：',':'].forEach(function(sep){
+      const pre=t+sep;if(reason===pre||reason.indexOf(pre)===0){body=reason.slice(pre.length).trim();}
+    });});
+    if(body.replace(/\s/g,'').length<10){toast('请假原因至少 10 个字，请写清楚具体情况');return;}
+    ok.disabled=true;
+    callFn('admin',{password:PWD,action:'add',date:d,name:name,slot:slot,reason:reason})
+      .then(function(x){if(!x.ok)throw new Error(x.error||'添加失败');return loadAdminLeaves(d);})
+      .then(function(){toast('已添加'+mdText(d)+'的请假');host.innerHTML='';renderAdmin();})
+      .catch(function(e){ok.disabled=false;toast(e.message||'添加失败');});
+  };
+  cancel.onclick=function(){host.innerHTML='';};
+  row.appendChild(ok);row.appendChild(cancel);box.appendChild(row);
+  m.appendChild(box);host.appendChild(m);
+  setTimeout(function(){sel.focus();},60);
+  m.addEventListener('click',function(e){if(e.target===m)host.innerHTML='';});
 }
 function editRow(r){
   const host=$('overlayHost');host.innerHTML='';
@@ -1186,6 +1250,7 @@ function boot(){
   $('adminEntryBottom').onclick=openAdmin;
   $('dPrev').onclick=function(){S.adminDate=addDays(S.adminDate,-1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
   $('dNext').onclick=function(){S.adminDate=addDays(S.adminDate,1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
+  $('dAddLeave').onclick=addLeaveDialog;
   $('dToday').onclick=function(){
     S.adminDate=effectiveTarget();S.simulateClosed=false;
     loadAdminLeaves(S.adminDate).then(function(){renderDateCard();renderNames();renderSlots();renderSubmitBar();renderAdmin();});
