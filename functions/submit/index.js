@@ -120,6 +120,14 @@ exports.main = async (event) => {
       return { ok: true, action: "cancel", target, count: rows.length };
     }
     if (action !== "submit") return { ok: false, error: "未知操作" };
+
+    // 长期请假期间禁止本人提交（服务端校验，防止绕过前端）；撤销不受此限制。
+    const longRows = check(await db.from("long_leaves").select("*").eq("name", cleanName));
+    const longToday = (longRows || []).find(l => target >= String(l.start_date).slice(0, 10) && target <= String(l.end_date).slice(0, 10));
+    if (longToday) {
+      return { ok: false, error: "您已设置长期请假（至 " + String(longToday.end_date).slice(0, 10) + "），期间无需每日提交；如需撤销请联系班长", longLeave: true };
+    }
+
     if (typeof slot !== "string" || !slot.trim() || slot.length > 100) return { ok: false, error: "请选择或填写请假时段" };
     if (typeof reason !== "string" || reason.length > 500) return { ok: false, error: "原因不能超过 500 字" };
     // 理由必须具体：去掉标签前缀后，去掉空白至少 10 个字

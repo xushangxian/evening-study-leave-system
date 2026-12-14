@@ -39,6 +39,19 @@ CREATE TABLE IF NOT EXISTS student_pins (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 长期请假（班长后台设置：某人一段连续日期无需每日提交）
+-- 一人同一时刻只会有一段长期请假，name 唯一；提前结束 = 改 end_date（保留历史区间）
+CREATE TABLE IF NOT EXISTS long_leaves (
+  id         BIGSERIAL PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  start_date DATE NOT NULL,
+  end_date   DATE NOT NULL,
+  reason     TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (end_date >= start_date)
+);
+
 -- 全局配置（密钥字段只存服务端，不进公开视图）
 CREATE TABLE IF NOT EXISTS app_config (
   key              TEXT PRIMARY KEY,
@@ -63,15 +76,19 @@ CREATE TABLE IF NOT EXISTS app_config (
 --         班长后台经 admin 云函数（口令）读全部。定时推送云函数以服务端权限读全部。
 -- app_config：匿名不可读基表，通过 config_public 视图只暴露必要字段。
 -- roster 基表不对 anon 开放（学号保密）；前端读 roster_public 视图（仅 id/name/sort_order）。
-ALTER TABLE roster      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE leaves      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE app_config  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE roster       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leaves       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE long_leaves  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_config   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE student_pins ENABLE ROW LEVEL SECURITY;
 
 -- 不创建 anon_read_leaves 策略；leaves 基表不对 anon 开放 SELECT。
 
 -- student_pins 不建任何 anon policy，且显式收回 anon 权限（仅云函数管理员可读写）
 REVOKE ALL ON student_pins FROM anon;
+
+-- long_leaves 不建任何 anon policy，显式收回 anon 权限（仅云函数管理员可读写）
+REVOKE ALL ON long_leaves FROM anon;
 
 -- roster 基表：收回匿名权限（含学号，不能暴露——请假码为学号后四位）
 REVOKE ALL ON roster FROM anon;

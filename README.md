@@ -10,10 +10,12 @@
 
 - **学生填写页**：选姓名（班级名单点选）、选请假时段、填原因，一人一天一条，重复提交自动覆盖；提交日期始终为当天，随日期自动更新，不切换为次日。
 - **提交时间窗**：每天在「开始时刻」（默认 `06:00`）至「截止时刻」（默认 `17:30`）之间可提交；截止后停止，次日开始时刻自动重新开放。两个时刻均由班长在后台「设置」页修改（HH:MM）。
-- **班长后台**：口令登录、按日期查看/编辑/删除请假记录、**手动代填请假**（选姓名/时段/原因补录，同日同人覆盖）、查看报告、在线修改班级名/时段/开始时刻/截止时刻/名单。
+- **班长后台**：口令登录、按日期查看/编辑/删除请假记录、**手动代填请假**（选姓名/时段/原因补录，同日同人覆盖）、**长期请假管理**、查看报告、在线修改班级名/时段/开始时刻/截止时刻/名单。
+- **长期请假**：班长可为同学设置一段连续日期的长期请假（姓名唯一，提前结束=改结束日期保留历史）。期间本人**禁止提交**（服务端拦截，可撤销当天记录）；其会显示在请假名单并标注「长期」，且**不计入未请假名单**；每日推送同步生效。
+- **近一月请假交叉表**：导出 CSV（Excel 可打开），第一列学号、第二列姓名、后每列一天（近 30 天），单元格为「请假 / 未请假 / 长期」。
 - **请假名单图片导出**：服务端用 canvas 渲染灰极简风格名单 PNG，中文正常、无署名。
-- **未请假名单（出勤名单）**：自动用全班名单减去当日请假人生成「未请假名单」，支持在后台导出 PNG、在报告页切换查看；每日定时推送时一并推送到钉钉（第二条消息）。
-- **每日定时推送**：默认每天 17:35 生成当天【请假名单】+【未请假名单】两张图并推送到群机器人（默认钉钉，可选企业微信 / QQ）。
+- **未请假名单（出勤名单）**：自动用全班名单减去当日请假人、长期请假人生成「未请假名单」，支持在后台导出 PNG、在报告页切换查看；每日定时推送时一并推送到钉钉（第二条消息）。
+- **每日定时推送**：默认每天 17:32 生成当天【请假名单】+【未请假名单】两张图并推送到群机器人（默认钉钉，可选企业微信 / QQ）。
 - **多渠道可选**：钉钉（加签）、企业微信、QQ 群机器人，各自独立开关，单渠道失败不影响其他。
 - **名单管理工具**：命令行一键列出/添加/批量导入/删除班级名单，绕过前端与口令。
 
@@ -163,6 +165,9 @@ present-2026-11-29-9c728102.png
 | `db/migration_001_device_pin.sql` | 已有环境升级用：加 `device_id` 列、建 `student_pins` 表。幂等可重复执行。新环境执行 `schema.sql` 后无需再执行。 |
 | `db/migration_002_student_pin.sql` | 已有环境升级用：`roster` 加 `student_id`、`student_pins` 加 `pin_plain`，建 `roster_public` 视图并收回 roster 匿名权限。幂等可重复执行。新环境执行 `schema.sql` 后无需再执行。 |
 | `db/migration_003_leaves_privacy.sql` | 前台隐私隔离：收回匿名对 `leaves` 的 SELECT（前台只能经云函数看到本设备记录，后台经口令看全部）。幂等可重复执行。 |
+| `db/migration_004_open_time.sql` | 开放时刻可配置：`app_config` 加 `open_time`（默认 06:00），公开视图 `config_public` 暴露之。幂等可重复执行。 |
+| `db/migration_005_long_leaves.sql` | 新增长期请假表 `long_leaves`（姓名唯一、起止日期、原因，匿名不可读写）。幂等可重复执行。 |
+| `tools/backup.js` | 线上全表备份：拉取 `roster / leaves / leaves_bak / long_leaves / app_config / student_pins` 导出 JSON + CSV 到 `backups/<时间戳>/`（`backups/` 已被 `.gitignore` 排除）。 |
 | `tools/setStudentPins.js` | 一次性脚本模板：导入学号 + 按学号后四位批量初始化请假码。按自己班级修改清单后运行。 |
 
 ### 数据表
@@ -205,6 +210,19 @@ present-2026-11-29-9c728102.png
 - 开启 RLS 且**不建任何 anon 策略、显式 `REVOKE ALL FROM anon`**：匿名用户读不到请假码哈希与明文，只有云函数（服务端权限）可读写。
 - 初始码可按学号后四位批量初始化（见 `tools/setStudentPins.js`）；班长后台可查看、重设、清除。
 
+**3b. `long_leaves` — 长期请假（服务端专属，匿名不可读）**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | BIGSERIAL PK | 主键 |
+| `name` | TEXT UNIQUE | 学生姓名（一人同一时刻一段记录） |
+| `start_date` / `end_date` | DATE | 起止日期（`end_date >= start_date`） |
+| `reason` | TEXT | 长期请假原因（去标签后至少 10 字） |
+| `created_at` / `updated_at` | TIMESTAMPTZ | 创建 / 更新时间 |
+
+- 开启 RLS 且显式 `REVOKE ALL FROM anon`，仅云函数可读写。班长后台「长期请假管理」增改查删；**提前结束 = 改 `end_date`**（保留历史区间）。
+- 期间该生禁止提交（`submit` 服务端拦截，返回 `longLeave`），但可撤销当天记录；其显示在请假名单并标注「长期」，且从「未请假名单」中排除。
+
 **4. `app_config` — 全局配置（单行，`key='main'`）**
 
 | 字段 | 类型 | 说明 |
@@ -225,9 +243,9 @@ present-2026-11-29-9c728102.png
 
 - **`config_public` 视图**：只暴露 `key / class_name / slots / deadline / open_time`，前端匿名只读此视图；口令哈希、Webhook、Secret 等物理密钥字段不在视图内，杜绝泄露。
 - **`roster_public` 视图**：只暴露 `id / name / sort_order`。`roster` 基表含 `student_id`（学号），**不对匿名开放**——因为请假码初始值是学号后四位，学号若匿名可读等于请假码泄露。前端读名单一律走此视图。
-- **行级安全（RLS）**：四张表均开启 RLS；匿名角色（`anon`）仅被授予 `config_public`、`roster_public` 两个视图的 SELECT；`leaves`、`app_config`、`student_pins`、`roster` 基表**均不对匿名开放**；所有写操作统一走云函数（服务端权限），不对前端开放。
+- **行级安全（RLS）**：五张表（`roster` / `leaves` / `long_leaves` / `app_config` / `student_pins`）均开启 RLS；匿名角色（`anon`）仅被授予 `config_public`、`roster_public` 两个视图的 SELECT；`leaves`、`long_leaves`、`app_config`、`student_pins`、`roster` 基表**均不对匿名开放**；所有写操作统一走云函数（服务端权限），不对前端开放。
 - **请假明细隔离（前台看不到谁请假）**：`leaves` 已收回匿名 SELECT。填写页只经 `submit` 云函数 `action=mine` 按设备标识读取**本设备自己那一条**（同设备重开可见自己请假）；班长后台经 `admin` 云函数（口令）读全部；定时推送云函数以服务端权限读全部。前台人数统计只取服务端返回的纯数字 `count`，不含任何姓名/原因。报告页（`?date=`）也需班长口令才能出图。
-- **未请假名单算法**：不存表，实时计算 —— `roster` 全员姓名减去当日 `leaves` 姓名，按 `sort_order` 排序（仅后台/推送可用）。
+- **未请假名单算法**：不存表，实时计算 —— `roster` 全员姓名减去当日 `leaves` 姓名、再减去当天处于 `long_leaves` 区间者，按 `sort_order` 排序（仅后台/推送可用）。长期请假者则纳入请假名单并标注「长期」。
 
 ### 关系示意
 
@@ -387,6 +405,7 @@ node tools/roster.js class "示例班级"       # 修改班级名称
 |---|---|
 | `roster(id, name, sort_order)` | 班级名单 |
 | `leaves(id, leave_date, name, slot, reason, created_at, updated_at)` | 请假记录，`UNIQUE(leave_date,name)` |
+| `long_leaves(id, name, start_date, end_date, reason, created_at, updated_at)` | 长期请假，`name` 唯一，匿名不可读写 |
 | `app_config(key, class_name, slots, open_time, deadline, pass_salt, admin_pass_hash, push_token, channels, wecom_webhook, dingtalk_webhook, dingtalk_secret, qq_appid, qq_appsecret, qq_group_openid)` | 全局配置（密钥字段只存服务端） |
 
 `config_public` 视图只暴露 `key / class_name / slots / deadline / open_time`，前端匿名读取，密钥字段不会泄露。

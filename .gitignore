@@ -1,4 +1,6 @@
 # ===== 本地真实凭据（绝对不要提交）=====
+# 数据备份（含口令哈希/密钥/请假码明文，绝不可提交）
+backups/
 # 前端 envId / publishableKey
 config.js
 # 部署配置，含服务端 API Key

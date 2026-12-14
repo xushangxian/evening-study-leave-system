@@ -1,6 +1,6 @@
-# 变更说明 · 2026-12-01
+# 变更说明 · 2026-12-01（含 2026-12-14 追加）
 
-本文件记录晚自习请假收集系统在 2026-12-01 的一次集中改动，面向班长/维护者说明「改了什么、为什么要改、有什么影响」。
+本文件记录晚自习请假收集系统的集中改动，面向班长/维护者说明「改了什么、为什么要改、有什么影响」。第 1–13 项为 2026-12-01 改动，第 14–15 项为 2026-12-14 追加（数据备份 + 长期请假与近一月交叉表）。
 
 ---
 
@@ -21,6 +21,8 @@
 | 11 | 定时推送由 17:35 改为 17:32 | 配置 | 云端定时触发器 |
 | 12 | 开始时刻与截止时刻均改为班长后台可配置（默认 06:00 / 17:30） | 配置/架构 | 数据库 + 两个云函数 + 前端 |
 | 13 | 班长可在后台代填请假记录（选姓名/时段/原因写入指定日期） | 功能 | admin 云函数 + 前端 |
+| 14 | 线上全表数据备份脚本（`tools/backup.js`，JSON+CSV，敏感数据不入库） | 运维/安全 | 新增脚本 + `.gitignore` |
+| 15 | 长期请假管理 + 近一月请假交叉表（Excel CSV）+ 导出模块上移 | 功能 | 数据库 + 三个云函数 + 前端 |
 
 ---
 
@@ -114,6 +116,28 @@
 - **不受限**：代填不受提交窗口、请假码、设备限额限制——这是班长特权操作，且同样经口令保护。
 - **影响面**：`admin` 云函数 + `index.html`；数据库表结构无变化。
 
+### 14. 线上全表数据备份（2026-12-14）
+- **背景**：此前仅有前端手动「备份 JSON」按钮，无服务端可复现的全表备份；体验环境数据丢失不易恢复。改造长期请假（需动数据库结构）前先做一次保险备份。
+- **脚本**：`tools/backup.js` 通过 CloudBase CLI 拉取线上 `roster / leaves / leaves_bak_20261130 / app_config / student_pins`（本次起新增 `long_leaves`）全表，导出 JSON + CSV（UTF-8 BOM，Excel 可直接打开）到 `backups/<时间戳>/`，并生成 `manifest.json`。
+- **本次备份**：`backups/20261214_183454/`（工作区 + 桌面副本各一份），合计 218 行；JSON/CSV/manifest 行数三方一致校验通过，名单首尾吻合。
+- **安全**：备份含口令哈希、钉钉密钥、请假码明文等敏感数据；两份 `.gitignore` 均加 `backups/` 排除规则，桌面仓库 `git status` 确认备份未纳入版本控制。
+- **修复记录**：脚本初版因 `shell:true` 下 SQL 参数未加引号被拆散，产出空数据；已改为整体加引号包裹并删除无效备份重做，当前交付为校验通过版本。
+
+### 15. 长期请假管理 + 近一月交叉表（2026-12-14）
+- **需求**：班长可为某同学设置一段连续日期的长期请假（可设原因）；期间该生不必每日提交。经确认的设计决策：
+  - 提前结束长期请假 = **改结束日期**（改 `end_date`，保留历史区间，不删记录）。
+  - 长期请假者**显示在请假名单**（标注「长期」），**不计入未请假名单**；「已报人数」计入他。
+  - 期间**本人不可提交**，但**可撤销当天已有的请假记录**。
+  - 导出模块（PNG/CSV/备份/报告页）**上移到请假人员列表上方**。
+  - 新增**近一月请假交叉表 Excel（CSV）**：第一列学号、第二列姓名、后每列一天（近 30 天），值「请假 / 未请假 / 长期」。
+- **数据库**：新建 `long_leaves(id, name UNIQUE, start_date, end_date, reason, created_at, updated_at)`，开启 RLS 并 `REVOKE ALL FROM anon`，仅云函数可读写。迁移：`db/migration_005_long_leaves.sql`、`cloudbase/migrations/20261214190000_long_leaves.sql`；`schema.sql` 已同步。
+- **后端 `admin` 云函数**：新增 `addLong / updateLong / deleteLong`，`list` 一并返回 `longLeaves`；新增 `monthlyReport`（近 30 天 × 全班，含学号，标注「长期」区间）。理由校验复用「去标签后至少 10 字」。
+- **后端 `submit` 云函数**：提交前按姓名查 `long_leaves`，当天处于长期区间则拒绝并返回 `longLeave:true`（防止绕过前端）；撤销（`cancel`）不受此限制。
+- **后端 `dailyPush`**：请假名单纳入长期请假者（slot 显示「长期」），未请假名单排除之。
+- **前端**：后台新增「长期请假管理」面板（列表 + 设置/编辑/结束/删除弹窗）；统一用 `leavesWithLong()` 让后台请假名单、导出图、单日 CSV、报告页、未请假名单都纳入/排除长期请假者；新增「近一月 Excel CSV」按钮；长期请假期间前端禁用提交按钮但保留撤销入口（结合服务端拦截）。
+- **验证**：线上实测 `addLong` 写入、`list` 回读、`updateLong` 改结束日期、`monthlyReport` 返回 30 天 × 43 人且长期区间精确定位（15 天）、覆盖今天的区间下 `submit` 被 `longLeave` 拦截、撤销路径不受拦截；测试数据全部清理（`long_leaves` 归零），配置恢复原值（06:00 / 17:30）。
+- **影响面**：`admin` / `submit` / `dailyPush` 三个云函数 + `index.html` + `tools/backup.js` + README/CHANGELOG。
+
 ---
 
 ## 三、部署与配置要点
@@ -121,8 +145,9 @@
 - 线上环境：CloudBase（`ap-shanghai`）。本次改动涉及 `index.html`、`config.js` 静态文件，以及 `submit`、`dailyPush` 云函数重新部署；定时触发器在云端单独配置（非本地文件）。
 - 静态文件需**逐个单独部署**（一次性传多个文件会被 CLI 误解析为源/目标路径）。
 - 隐私相关配置：`config.js`、`cloudbaserc.json`、`tools/config.json` 均已 gitignore，真实环境 ID、公钥、服务端密钥、名单/学号不进公开仓库。
-- 迁移文件：`db/migration_003_leaves_privacy.sql`（隐私隔离）、`db/migration_004_open_time.sql`（开放时刻可配）供已有环境升级；全新环境执行 `db/schema.sql` 即可（已按新方案初始化）。
-- 本次（第 12 项）涉及 `index.html` 静态文件与 `submit`/`admin` 云函数重新部署；线上数据库已执行加列 + 重建 `config_public` 视图，默认值 06:00 / 17:30。
+- 迁移文件：`db/migration_003_leaves_privacy.sql`（隐私隔离）、`db/migration_004_open_time.sql`（开放时刻可配）、`db/migration_005_long_leaves.sql`（长期请假）供已有环境升级；全新环境执行 `db/schema.sql` 即可（已按新方案初始化）。
+- 第 12 项涉及 `index.html` 与 `submit`/`admin` 云函数重新部署；线上已执行加列 + 重建 `config_public` 视图，默认值 06:00 / 17:30。
+- 第 15 项涉及 `admin`/`submit`/`dailyPush` 三个云函数 + `index.html` 重新部署；线上已执行 `long_leaves` 建表 + RLS + 收回匿名权限；测试数据已清理，配置保持 06:00 / 17:30。定时触发器时间（17:32）未变。
 
 ---
 
@@ -132,3 +157,5 @@
 - 线上文件确认包含新逻辑；匿名角色已无 `leaves` 读取权限（实测 `has_table_privilege('anon','leaves','SELECT') = false`）。
 - `mine` 动作按设备返回记录、短理由提交被服务端拦截（写库前）、请假码清空状态均已实测确认。
 - 第 12 项：`admin list` 实测返回 `openTime:"06:00"`、`deadline:"17:30"`；`setConfig` 写入 `openTime` 回读一致；线上 `index.html` 已含 `setOpenTime` 输入框；云函数语法与前端脚本语法检查通过。
+- 第 14 项：备份 `backups/20261214_183454/` 共 218 行（roster 43 / leaves 125 / leaves_bak 6 / app_config 1 / student_pins 43），JSON/CSV/manifest 行数三方一致，CSV 带 BOM 中文正常；`backups/` 已被两份 `.gitignore` 排除。
+- 第 15 项：`addLong`→`list` 回读→`updateLong` 改结束日期→`monthlyReport`（30 天/43 人/含学号/长期段精确定位 15 天）→ 覆盖今天区间下 `submit` 返回 `longLeave:true` 被拦截 → 撤销路径不受拦截，全部实测通过；测试数据删除后 `long_leaves` 表为 0 行，配置恢复 06:00/17:30；线上 `index.html` 已含 `longAdd`/`renderLongLeaves`/`expMonthCsv`/`leavesWithLong`，三个云函数 + 前端脚本语法检查通过。

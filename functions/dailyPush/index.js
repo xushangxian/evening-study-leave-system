@@ -273,10 +273,25 @@ exports.main = async (event) => {
 
     const rows = check(await db.from("leaves").select("*").eq("leave_date", today).order("created_at"));
     const list = rows.map(r => ({
-      name: r.name, slot: slotText(r.slot), reason: r.reason || ""
+      name: r.name, slot: slotText(r.slot), reason: r.reason || "", isLong: false
     }));
 
-    // 未请假名单 = 全班 roster 减去当日请假人（按姓名匹配）
+    // 长期请假：当天处于区间内的人，纳入请假名单并标注"长期"；当天已有普通请假记录者不重复添加。
+    const longRows = check(await db.from("long_leaves").select("*")) || [];
+    const longToday = longRows.filter(l => today >= String(l.start_date).slice(0, 10) && today <= String(l.end_date).slice(0, 10));
+    const existingNames = {};
+    list.forEach(r => (existingNames[r.name] = true));
+    longToday.forEach(l => {
+      if (existingNames[l.name]) {
+        // 当天既有普通记录又处于长期区间：在姓名上标注"长期"
+        const hit = list.find(r => r.name === l.name);
+        if (hit) hit.isLong = true;
+      } else {
+        list.push({ name: l.name, slot: "长期", reason: l.reason || "", isLong: true });
+      }
+    });
+
+    // 未请假名单 = 全班 roster 减去当日请假人、减去长期请假人
     const rosterRows = check(await db.from("roster").select("name").order("sort_order"));
     const leaveNames = {};
     list.forEach(r => (leaveNames[r.name] = true));

@@ -364,20 +364,30 @@ textarea:focus,input:focus{outline:none;border-color:var(--color-ink)}
 
   <div class="stats section" id="stats"></div>
 
-  <div class="section">
-    <div class="list-card" id="adminList"></div>
-  </div>
-
   <div class="panel section">
     <h3>导出</h3>
     <div class="btn-row">
       <button class="btn-line main" id="expPng">请假名单 PNG</button>
       <button class="btn-line" id="expPresentPng">未请假名单 PNG</button>
-      <button class="btn-line" id="expCsv">导出 Excel CSV</button>
+      <button class="btn-line" id="expCsv">单日 CSV</button>
+      <button class="btn-line" id="expMonthCsv">近一月 Excel CSV</button>
       <button class="btn-line" id="expJson">备份 JSON</button>
       <button class="btn-line" id="openReport">报告页</button>
     </div>
-    <p class="panel-note">微信内文件下载不可靠：PNG 生成后长按图片 → 保存到相册；CSV 建议用系统浏览器打开本页下载。</p>
+    <p class="panel-note">微信内文件下载不可靠：PNG 生成后长按图片 → 保存到相册；CSV 建议用系统浏览器打开本页下载。「近一月 Excel CSV」为学号/姓名 × 日期交叉表。</p>
+  </div>
+
+  <div class="panel section">
+    <h3>长期请假管理</h3>
+    <div class="btn-row" style="margin-top:4px">
+      <button class="btn-line main" id="longAdd">+ 设置长期请假</button>
+    </div>
+    <div class="list-card" id="adminLong" style="margin-top:14px"></div>
+    <p class="panel-note">为同学设置一段连续日期的长期请假：期间无需每日提交，本人不可再提交（可撤销当天记录）；其会显示在请假名单并标注「长期」，且不出现在未请假名单中。提前结束请「编辑」并把结束日期改为今天。</p>
+  </div>
+
+  <div class="section">
+    <div class="list-card" id="adminList"></div>
   </div>
 
   <div class="panel section">
@@ -535,11 +545,36 @@ function loadAdminLeaves(date){
   return callFn('admin',{password:PWD,action:'list',date:date}).then(function(r){
     if(!r.ok)throw new Error(r.error||'加载失败');
     LEAVES[date]=(r.rows||[]).map(mapLeave);
+    if(Array.isArray(r.longLeaves))S.longLeaves=r.longLeaves.map(function(x){return {_id:x._id,name:x.name,startDate:x.startDate,endDate:x.endDate,reason:x.reason};});
     return r;
   });
 }
+/* 后台数据刷新（请假 + 长期请假 + 名单等），供增删改后统一调用 */
+function refreshAdminData(date){return loadAdminLeaves(date);}
 function getRoster(){return ROSTER.slice().sort(function(a,b){return a.order-b.order;});}
 function leavesOf(date){return (LEAVES[date]||[]).slice().sort(function(a,b){return String(a.createdAt)<String(b.createdAt)?-1:1;});}
+/* 某人在某天是否处于长期请假区间（返回记录或 null）*/
+function longLeaveOf(name,date){
+  var list=S.longLeaves||[];
+  for(var i=0;i<list.length;i++){var l=list[i];if(l.name===name&&date>=l.startDate&&date<=l.endDate)return l;}
+  return null;
+}
+/* 后台请假名单 = 当天请假记录 + 当天处于长期请假区间者（标注 isLong）。
+   仅用于班长后台展示/导出；前台始终用 leavesOf 只看本设备记录，隐私不变。 */
+function leavesWithLong(date){
+  var base=leavesOf(date).map(function(r){return Object.assign({},r,{isLong:false});});
+  var have={};base.forEach(function(r){have[r.name]=true;});
+  (S.longLeaves||[]).forEach(function(l){
+    if(date<l.startDate||date>l.endDate)return;
+    if(have[l.name]){
+      var hit=base.find(function(r){return r.name===l.name;});if(hit){hit.isLong=true;hit.longReason=l.reason;}
+    }else{
+      base.push({_id:'long-'+l._id,date:date,name:l.name,slot:'长期',reason:l.reason||'',isLong:true,
+        createdAt:l.createdAt,updatedAt:l.updatedAt,deviceId:''});
+    }
+  });
+  return base.sort(function(a,b){return String(a.createdAt)<String(b.createdAt)?-1:1;});
+}
 
 /* 业务规则：每天 openTime（默认 06:00）— deadline（默认 17:30）开放提交，两个时刻均由班长在后台设置；
    截止后停止提交，次日 openTime 重新开放。日期不切换，target 永远是提交当天。 */
@@ -600,7 +635,7 @@ function downloadBlob(blob,filename){
 /* ============================================================
    4. 视图 A：填写页
    ============================================================ */
-const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateClosed:false,pinNames:[],pins:{},students:[]};
+const S={name:'',slotKey:'',customStart:'18:00',customEnd:'19:35',reason:'',recordId:null,locked:false,adminDate:'',simulateClosed:false,pinNames:[],pins:{},students:[],longLeaves:[],selfLong:{}};
 function effectiveTarget(){return targetDate();}
 
 function renderDateCard(){
@@ -688,6 +723,13 @@ function renderSubmitBar(){
   const btn=$('submitBtn'),fb=$('feedback'),rv=$('revokeBtn');
   const d=effectiveTarget();
   const closed=!isSubmitOpen()||S.simulateClosed;
+  if(S.name&&S.selfLong[S.name]){
+    // 处于长期请假：禁止提交/修改，但保留撤销当天记录的能力
+    btn.textContent='长期请假中 · 无需提交';btn.classList.remove('done');btn.disabled=true;
+    fb.hidden=false;$('feedbackText').textContent='你处于长期请假期间，无需每日提交';
+    rv.hidden=!S.recordId;rv.disabled=false;rv.textContent='撤销本次请假';
+    return;
+  }
   if(S.recordId&&S.locked){
     btn.textContent='已提交 · 点此修改';btn.classList.add('done');btn.disabled=closed;
     fb.hidden=false;$('feedbackText').textContent=closed?'当前非提交时段，已暂停修改':'已记录你的请假';
@@ -736,6 +778,7 @@ function doSubmit(){
   callFn('submit',{action:'submit',date:date,name:S.name,slot:currentSlotValue(),reason:reason,pin:pin,deviceId:getDeviceId()})
     .then(function(r){
       if(!r.ok){
+        if(r.longLeave&&S.name)S.selfLong[S.name]=true;
         if(r.pinRequired){$('pinInput').value='';$('pinInput').focus();}
         throw new Error(r.error||'提交失败');
       }
@@ -775,7 +818,7 @@ function renderAdmin(){
   const d=S.adminDate||effectiveTarget();S.adminDate=d;
   $('dDate').textContent=mdText(d)+' · '+weekday(d);
   $('dNote').textContent=d===effectiveTarget()?'当前应报日':'历史 / 未来日期';
-  const rows=leavesOf(d);
+  const rows=leavesWithLong(d);
   const st=$('stats');st.innerHTML='';
   const total=el('div','stat');total.innerHTML='<b>'+rows.length+'</b> 人已报';st.appendChild(total);
   const bySlot={};rows.forEach(r=>{const k=slotText(r.slot);bySlot[k]=(bySlot[k]||0)+1;});
@@ -795,7 +838,7 @@ function renderAdmin(){
     const row=el('div','arow');row.style.animationDelay=Math.min(i,12)*40+'ms';
     row.appendChild(el('div','a-no',String(i+1)));
     const body=el('div');
-    body.appendChild(el('div','a-name',r.name));
+    body.appendChild(el('div','a-name',r.name+(r.isLong?' · 长期':'')));
     body.appendChild(el('div','a-slot',slotText(r.slot)));
     body.appendChild(el('div','a-reason',r.reason||'（未填原因）'));
     body.appendChild(el('div','a-time','更新 '+(r.updatedAt||'').slice(5,16).replace('T',' ')));
@@ -808,6 +851,12 @@ function renderAdmin(){
     }
     row.appendChild(body);
     const ops=el('div','a-ops');
+    const isVirtual=!!(r.isLong&&String(r._id).indexOf('long-')===0);
+    if(isVirtual){
+      const bManage=el('button','btn-text','管理长期');
+      bManage.onclick=function(){var p=$('adminLong');if(p)p.scrollIntoView({behavior:'smooth',block:'center'});};
+      ops.appendChild(bManage);row.appendChild(ops);box.appendChild(row);return;
+    }
     const bEdit=el('button','btn-text','编辑');
     const bDel=el('button','btn-text danger','删除');
     if(S.pinNames.indexOf(r.name)>=0){
@@ -872,6 +921,95 @@ function renderPins(){
     ops.appendChild(bSet);ops.appendChild(bClr);row.appendChild(ops);
     box.appendChild(row);
   });
+}
+/* 长期请假管理面板：列表 + 新增/编辑/删除 */
+function renderLongLeaves(){
+  const box=$('adminLong');if(!box)return;box.innerHTML='';
+  const list=(S.longLeaves||[]).slice().sort(function(a,b){return a.startDate<b.startDate?1:-1;});
+  if(!list.length){box.appendChild(el('div','empty','暂无长期请假设置'));return;}
+  const today=ymdStr();
+  list.forEach(function(l,i){
+    const row=el('div','arow');row.style.animationDelay=Math.min(i,12)*40+'ms';
+    row.appendChild(el('div','a-no',String(i+1)));
+    const body=el('div');
+    const active=today>=l.startDate&&today<=l.endDate;
+    body.appendChild(el('div','a-name',l.name+(active?' · 生效中':(today>l.endDate?' · 已结束':' · 未开始'))));
+    body.appendChild(el('div','a-slot',l.startDate+' 至 '+l.endDate));
+    body.appendChild(el('div','a-reason',l.reason||'（未填原因）'));
+    row.appendChild(body);
+    const ops=el('div','a-ops');
+    const bEdit=el('button','btn-text','编辑/结束');
+    bEdit.onclick=function(){longLeaveDialog(l);};
+    const bDel=el('button','btn-text danger','删除');
+    bDel.onclick=function(){
+      askConfirm('删除「'+l.name+'」的长期请假设置？'+mdText(l.startDate)+' 至 '+mdText(l.endDate)+' 的长期记录将移除（当天的普通请假记录不受影响）。',function(){
+        callFn('admin',{password:PWD,action:'deleteLong',id:l._id})
+          .then(function(x){if(!x.ok)throw new Error(x.error||'删除失败');return refreshAdminData(S.adminDate||effectiveTarget());})
+          .then(function(){toast('已删除长期请假');renderLongLeaves();renderAdmin();})
+          .catch(function(e){toast(e.message||'删除失败');});
+      });
+    };
+    ops.appendChild(bEdit);ops.appendChild(bDel);row.appendChild(ops);box.appendChild(row);
+  });
+}
+/* 长期请假新增/编辑弹窗。传入已有记录 l 则为编辑（含提前结束：改 endDate） */
+function longLeaveDialog(l){
+  const editing=!!l;
+  const host=$('overlayHost');host.innerHTML='';
+  const m=el('div','modal'),box=el('div','modal-box');
+  box.appendChild(el('h3',null,(editing?'编辑':'设置')+'长期请假'));
+  if(!editing)box.appendChild(el('p',null,'为同学设置一段连续日期的长期请假；期间无需每日提交，本人不可再提交。'));
+  else box.appendChild(el('p',null,'提前结束请把「结束日期」改为今天；历史区间保留。'));
+
+  const students=(S.students||[]).slice();
+  let sel=null;
+  if(!editing){
+    if(!students.length){toast('名单为空，请先在设置页保存名单');return;}
+    sel=el('select');sel.setAttribute('aria-label','姓名');
+    const ph=el('option','','请选择姓名');ph.value='';sel.appendChild(ph);
+    students.forEach(function(st){
+      const o=el('option','',st.name+(st.studentId?' · '+st.studentId:''));o.value=st.name;sel.appendChild(o);
+    });
+    const fName=el('div','field');fName.appendChild(el('label',null,'姓名'));fName.appendChild(sel);box.appendChild(fName);
+  }else{
+    box.appendChild(el('div','a-name',l.name));
+  }
+
+  const inpS=el('input');inpS.type='date';inpS.value=editing?l.startDate:ymdStr();inpS.setAttribute('aria-label','开始日期');
+  const fS=el('div','field');fS.appendChild(el('label',null,'开始日期'));fS.appendChild(inpS);box.appendChild(fS);
+  const inpE=el('input');inpE.type='date';inpE.value=editing?l.endDate:addDays(ymdStr(),7);inpE.setAttribute('aria-label','结束日期');
+  const fE=el('div','field');fE.appendChild(el('label',null,'结束日期'));fE.appendChild(inpE);box.appendChild(fE);
+
+  const ta=el('textarea');ta.rows=3;ta.value=editing?(l.reason||''):'';ta.placeholder='生病：骨折需居家休养两周，无法正常到校上晚自习';ta.setAttribute('aria-label','原因');
+  const fR=el('div','field');fR.appendChild(el('label',null,'请假原因（至少 10 字）'));fR.appendChild(ta);box.appendChild(fR);
+
+  const row=el('div','btn-row');
+  const ok=el('button','btn-line main',editing?'保存':'设置');
+  const cancel=el('button','btn-line','取消');
+  ok.onclick=function(){
+    const startDate=inpS.value,endDate=inpE.value,reason=ta.value.trim();
+    if(!editing&&(!sel||!sel.value)){toast('请选择姓名');return;}
+    if(!startDate||!endDate){toast('请选择起止日期');return;}
+    if(endDate<startDate){toast('结束日期不能早于开始日期');return;}
+    let body=reason;
+    ['生病','有事','其他'].forEach(function(t){['：',':'].forEach(function(sep){
+      var pre=t+sep;if(reason===pre||reason.indexOf(pre)===0){body=reason.slice(pre.length).trim();}
+    });});
+    if(body.replace(/\s/g,'').length<10){toast('请假原因至少 10 个字，请写清楚具体情况');return;}
+    ok.disabled=true;
+    const req=editing
+      ? {password:PWD,action:'updateLong',id:l._id,patch:{startDate:startDate,endDate:endDate,reason:reason}}
+      : {password:PWD,action:'addLong',name:sel.value,startDate:startDate,endDate:endDate,reason:reason};
+    callFn('admin',req)
+      .then(function(x){if(!x.ok)throw new Error(x.error||'保存失败');return refreshAdminData(S.adminDate||effectiveTarget());})
+      .then(function(){toast(editing?'已保存长期请假':'已设置长期请假');host.innerHTML='';renderLongLeaves();renderAdmin();})
+      .catch(function(e){ok.disabled=false;toast(e.message||'保存失败');});
+  };
+  cancel.onclick=function(){host.innerHTML='';};
+  row.appendChild(ok);row.appendChild(cancel);box.appendChild(row);
+  m.appendChild(box);host.appendChild(m);
+  setTimeout(function(){(editing?inpE:(sel||inpS)).focus();},60);
+  m.addEventListener('click',function(e){if(e.target===m)host.innerHTML='';});
 }
 /* 班长代填：手动补录一条请假记录（不受提交窗口/请假码限制） */
 function addLeaveDialog(){
@@ -1014,7 +1152,7 @@ function fitText(ctx,text,maxW){
   return t+'…';
 }
 function drawReport(date){
-  const rows=leavesOf(date),W=800,PAD=48;
+  const rows=leavesWithLong(date),W=800,PAD=48;
   const c=document.createElement('canvas'),ctx=c.getContext('2d');
   c.width=W;
   const FONT='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
@@ -1062,7 +1200,7 @@ function drawReport(date){
 }
 /* 未请假名单：全班 roster 减去当日请假人，两列网格 */
 function presentNamesOf(date){
-  const leave={};(LEAVES[date]||[]).forEach(function(r){leave[r.name]=true;});
+  const leave={};leavesWithLong(date).forEach(function(r){leave[r.name]=true;});
   return getRoster().map(function(r){return r.name;}).filter(function(n){return n&&!leave[n];});
 }
 function drawPresentReport(date){
@@ -1113,17 +1251,37 @@ function exportPng(){
   host.appendChild(ov);
 }
 function exportCsv(){
-  const d=S.adminDate,rows=leavesOf(d);
+  const d=S.adminDate,rows=leavesWithLong(d);
   const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-  const lines=[['序号','姓名','时段','原因','提交时间','更新时间','设备标识'].map(esc).join(',')];
+  const lines=[['序号','姓名','时段','原因','提交时间','更新时间','设备标识','备注'].map(esc).join(',')];
   rows.forEach((r,i)=>{
     lines.push([i+1,r.name,slotText(r.slot),r.reason,
       (r.createdAt||'').replace('T',' ').slice(0,19),
       (r.updatedAt||'').replace('T',' ').slice(0,19),
-      (r.deviceId||'').slice(0,8)].map(esc).join(','));
+      (r.deviceId||'').slice(0,8),r.isLong?'长期':''].map(esc).join(','));
   });
   downloadBlob(new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),CFG.className+'_'+d+'_请假.csv');
   if(isWeChat())toast('已调用下载；若无反应请用系统浏览器打开');
+}
+/* 近一月请假交叉表 CSV：第一列学号、第二列姓名、后每列一天（近30天），值 请假/未请假/长期 */
+function exportMonthCsv(){
+  toast('正在生成近一月请假表…');
+  callFn('admin',{password:PWD,action:'monthlyReport',days:30})
+    .then(function(r){
+      if(!r.ok)throw new Error(r.error||'生成失败');
+      const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+      const short=d=>d.slice(5);
+      const head=['学号','姓名'].concat(r.dates.map(short)).map(esc).join(',');
+      const lines=[head];
+      r.students.forEach(function(st){
+        const cells=r.cells[st.name]||[];
+        lines.push([st.studentId||'',st.name].concat(cells).map(esc).join(','));
+      });
+      const fname=CFG.className+'_近一月请假_'+r.dates[0]+'_'+r.dates[r.dates.length-1]+'.csv';
+      downloadBlob(new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),fname);
+      toast('已导出近一月请假表（Excel 可打开）');
+    })
+    .catch(function(e){toast(e.message||'生成失败');});
 }
 function exportJson(){
   function pack(leaves){
@@ -1184,8 +1342,9 @@ function enterAdmin(r){
   S.pinNames=Array.isArray(r.pinNames)?r.pinNames:[];
   S.pins=(r.pins&&typeof r.pins==='object')?r.pins:{};
   S.students=(Array.isArray(r.students)?r.students:[]).map(function(x){return {name:x.name,studentId:x.student_id||''};});
+  S.longLeaves=(Array.isArray(r.longLeaves)?r.longLeaves:[]).map(function(x){return {_id:x._id,name:x.name,startDate:x.startDate,endDate:x.endDate,reason:x.reason};});
   const d=effectiveTarget();LEAVES[d]=r.rows.map(mapLeave);
-  S.adminDate=d;showView('admin');renderAdmin();renderPins();
+  S.adminDate=d;showView('admin');renderAdmin();renderPins();renderLongLeaves();
   $('brandClass').textContent=CFG.className;document.title=CFG.className+' · 晚自习请假';
 }
 function askAdmin(onSuccess){
@@ -1251,6 +1410,7 @@ function boot(){
   $('dPrev').onclick=function(){S.adminDate=addDays(S.adminDate,-1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
   $('dNext').onclick=function(){S.adminDate=addDays(S.adminDate,1);loadAdminLeaves(S.adminDate).then(renderAdmin).catch(function(e){toast(e.message);});};
   $('dAddLeave').onclick=addLeaveDialog;
+  $('longAdd').onclick=function(){longLeaveDialog(null);};
   $('dToday').onclick=function(){
     S.adminDate=effectiveTarget();S.simulateClosed=false;
     loadAdminLeaves(S.adminDate).then(function(){renderDateCard();renderNames();renderSlots();renderSubmitBar();renderAdmin();});
@@ -1267,7 +1427,7 @@ function boot(){
   };
   $('dLogout').onclick=function(){backToForm();};
   $('expPng').onclick=exportPng;$('expPresentPng').onclick=exportPresentPng;
-  $('expCsv').onclick=exportCsv;$('expJson').onclick=exportJson;
+  $('expCsv').onclick=exportCsv;$('expMonthCsv').onclick=exportMonthCsv;$('expJson').onclick=exportJson;
   $('openReport').onclick=function(){window.open(location.pathname+'?date='+S.adminDate,'_blank');};
   $('reportTabLeave').onclick=function(){if(S.reportDate)renderReportView(S.reportDate,'leave');};
   $('reportTabPresent').onclick=function(){if(S.reportDate)renderReportView(S.reportDate,'present');};
