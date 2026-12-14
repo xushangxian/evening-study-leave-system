@@ -1263,7 +1263,7 @@ function exportCsv(){
   downloadBlob(new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),CFG.className+'_'+d+'_请假.csv');
   if(isWeChat())toast('已调用下载；若无反应请用系统浏览器打开');
 }
-/* 近一月请假交叉表 CSV：第一列学号、第二列姓名、后每列一天（近30天），值 请假/未请假/长期 */
+/* 近一月请假交叉表 CSV：第一列学号、第二列姓名、后每列一天（近30天），值 请假/留空/长期 */
 function exportMonthCsv(){
   toast('正在生成近一月请假表…');
   callFn('admin',{password:PWD,action:'monthlyReport',days:30})

@@ -23,6 +23,7 @@
 | 13 | 班长可在后台代填请假记录（选姓名/时段/原因写入指定日期） | 功能 | admin 云函数 + 前端 |
 | 14 | 线上全表数据备份脚本（`tools/backup.js`，JSON+CSV，敏感数据不入库） | 运维/安全 | 新增脚本 + `.gitignore` |
 | 15 | 长期请假管理 + 近一月请假交叉表（Excel CSV）+ 导出模块上移 | 功能 | 数据库 + 三个云函数 + 前端 |
+| 16 | 近一月交叉表中"未请假"单元格改为留空 | 体验 | admin 云函数 + 前端注释 |
 
 ---
 
@@ -129,7 +130,7 @@
   - 长期请假者**显示在请假名单**（标注「长期」），**不计入未请假名单**；「已报人数」计入他。
   - 期间**本人不可提交**，但**可撤销当天已有的请假记录**。
   - 导出模块（PNG/CSV/备份/报告页）**上移到请假人员列表上方**。
-  - 新增**近一月请假交叉表 Excel（CSV）**：第一列学号、第二列姓名、后每列一天（近 30 天），值「请假 / 未请假 / 长期」。
+  - 新增**近一月请假交叉表 Excel（CSV）**：第一列学号、第二列姓名、后每列一天（近 30 天），值「请假 / 长期」，未请假当天留空。
 - **数据库**：新建 `long_leaves(id, name UNIQUE, start_date, end_date, reason, created_at, updated_at)`，开启 RLS 并 `REVOKE ALL FROM anon`，仅云函数可读写。迁移：`db/migration_005_long_leaves.sql`、`cloudbase/migrations/20261214190000_long_leaves.sql`；`schema.sql` 已同步。
 - **后端 `admin` 云函数**：新增 `addLong / updateLong / deleteLong`，`list` 一并返回 `longLeaves`；新增 `monthlyReport`（近 30 天 × 全班，含学号，标注「长期」区间）。理由校验复用「去标签后至少 10 字」。
 - **后端 `submit` 云函数**：提交前按姓名查 `long_leaves`，当天处于长期区间则拒绝并返回 `longLeave:true`（防止绕过前端）；撤销（`cancel`）不受此限制。
@@ -148,6 +149,7 @@
 - 迁移文件：`db/migration_003_leaves_privacy.sql`（隐私隔离）、`db/migration_004_open_time.sql`（开放时刻可配）、`db/migration_005_long_leaves.sql`（长期请假）供已有环境升级；全新环境执行 `db/schema.sql` 即可（已按新方案初始化）。
 - 第 12 项涉及 `index.html` 与 `submit`/`admin` 云函数重新部署；线上已执行加列 + 重建 `config_public` 视图，默认值 06:00 / 17:30。
 - 第 15 项涉及 `admin`/`submit`/`dailyPush` 三个云函数 + `index.html` 重新部署；线上已执行 `long_leaves` 建表 + RLS + 收回匿名权限；测试数据已清理，配置保持 06:00 / 17:30。定时触发器时间（17:32）未变。
+- 第 16 项涉及 `admin` 云函数 + `index.html` 重新部署；仅调整交叉表单元格文案，无数据库结构变化。
 
 ---
 
@@ -159,3 +161,4 @@
 - 第 12 项：`admin list` 实测返回 `openTime:"06:00"`、`deadline:"17:30"`；`setConfig` 写入 `openTime` 回读一致；线上 `index.html` 已含 `setOpenTime` 输入框；云函数语法与前端脚本语法检查通过。
 - 第 14 项：备份 `backups/20261214_183454/` 共 218 行（roster 43 / leaves 125 / leaves_bak 6 / app_config 1 / student_pins 43），JSON/CSV/manifest 行数三方一致，CSV 带 BOM 中文正常；`backups/` 已被两份 `.gitignore` 排除。
 - 第 15 项：`addLong`→`list` 回读→`updateLong` 改结束日期→`monthlyReport`（30 天/43 人/含学号/长期段精确定位 15 天）→ 覆盖今天区间下 `submit` 返回 `longLeave:true` 被拦截 → 撤销路径不受拦截，全部实测通过；测试数据删除后 `long_leaves` 表为 0 行，配置恢复 06:00/17:30；线上 `index.html` 已含 `longAdd`/`renderLongLeaves`/`expMonthCsv`/`leavesWithLong`，三个云函数 + 前端脚本语法检查通过。
+- 第 16 项：`monthlyReport` 线上实测（30 天/43 人）全部单元格返回空字符串 `""`（无"未请假"字样），CSV 导出时为空单元格；请假/长期仍分别显示「请假」「长期」。

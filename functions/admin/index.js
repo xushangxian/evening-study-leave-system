@@ -223,7 +223,7 @@ exports.main = async (event) => {
       return { ok: true };
     }
     // 近一月请假交叉表：第一列学号、第二列姓名、其余每列一天
-    // 值：'请假' / '未请假' / '长期'（当天处于长期请假区间）
+    // 值：'请假' / ''（未请假留空） / '长期'（当天处于长期请假区间）
     if (action === "monthlyReport") {
       const days = Math.min(Math.max(parseInt(event.days, 10) || 30, 1), 60);
       const end = validDate(event.endDate) ? event.endDate : shanghaiToday();
@@ -241,7 +241,7 @@ exports.main = async (event) => {
         const nm = st.name, lg = longOf(nm);
         cells[nm] = dates.map(d => {
           if (lg && d >= String(lg.start_date).slice(0, 10) && d <= String(lg.end_date).slice(0, 10)) return "长期";
-          return leaveSet[d + "|" + nm] ? "请假" : "未请假";
+          return leaveSet[d + "|" + nm] ? "请假" : "";
         });
       });
       return { ok: true, action: "monthlyReport", dates, students: students.map(s => ({ name: s.name, studentId: s.student_id || "" })), cells };
